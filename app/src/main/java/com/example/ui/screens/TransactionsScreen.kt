@@ -321,30 +321,83 @@ fun TransactionsScreen(
                 }
             }
         } else {
+            val groupedByDay = remember(filteredList) {
+                filteredList
+                    .groupBy { Formatters.formatDate(it.dateMillis) }
+                    .entries
+                    .toList()
+            }
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                item {
-                    FintechCard {
-                        Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                            filteredList.forEachIndexed { index, tx ->
-                                TransactionRowItem(
-                                    transaction = tx,
-                                    onClick = { onTransactionClick(tx) },
-                                    modifier = Modifier.padding(horizontal = 4.dp)
+                groupedByDay.forEach { (dateKey, dayItems) ->
+                    val firstMillis = dayItems.first().dateMillis
+                    val relLabel = Formatters.formatRelativeDate(firstMillis)
+                    val headerLabel = if (relLabel == "Hôm nay" || relLabel == "Hôm qua") {
+                        "$relLabel • $dateKey"
+                    } else {
+                        dateKey
+                    }
+                    val dayIncome = dayItems.filter { it.type == "INCOME" }.sumOf { it.amount }
+                    val dayExpense = dayItems.filter { it.type == "EXPENSE" }.sumOf { it.amount }
+
+                    item(key = "day_group_$dateKey") {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = headerLabel,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = financeColors.subtleText
                                 )
-                                if (index < filteredList.lastIndex) {
-                                    HorizontalDivider(
-                                        color = financeColors.cardBorder,
-                                        modifier = Modifier.padding(horizontal = 16.dp)
-                                    )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (dayIncome > 0L) {
+                                        Text(
+                                            text = "+${Formatters.formatCompactVnd(dayIncome)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = financeColors.income
+                                        )
+                                    }
+                                    if (dayExpense > 0L) {
+                                        Text(
+                                            text = "-${Formatters.formatCompactVnd(dayExpense)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = financeColors.expense
+                                        )
+                                    }
+                                }
+                            }
+                            FintechCard {
+                                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                                    dayItems.forEachIndexed { index, tx ->
+                                        TransactionRowItem(
+                                            transaction = tx,
+                                            onClick = { onTransactionClick(tx) },
+                                            modifier = Modifier.padding(horizontal = 4.dp)
+                                        )
+                                        if (index < dayItems.lastIndex) {
+                                            HorizontalDivider(
+                                                color = financeColors.cardBorder,
+                                                modifier = Modifier.padding(horizontal = 16.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-                item { Spacer(modifier = Modifier.height(20.dp)) }
+                item { Spacer(modifier = Modifier.height(84.dp)) }
             }
         }
     }

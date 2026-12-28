@@ -1,6 +1,19 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,6 +42,8 @@ import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.TrendingDown
 import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -59,7 +74,9 @@ import com.example.ui.components.AiHealthCheckCard
 import com.example.ui.components.CashFlowBarChart
 import com.example.ui.components.ExpenseDonutChart
 import com.example.ui.components.FintechCard
+import com.example.ui.components.FintechGradientButton
 import com.example.ui.components.MetricMiniCard
+import com.example.ui.components.StaggeredFadeSlideIn
 import com.example.ui.components.TransactionRowItem
 import com.example.ui.theme.FinanceTheme
 import com.example.util.Formatters
@@ -81,6 +98,7 @@ fun DashboardScreen(
 ) {
     val financeColors = FinanceTheme.colors
     val previewBg = if (LocalInspectionMode.current) painterResource(R.drawable.img_dashboard_hero_bg) else null
+    var isBalanceHidden by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -133,6 +151,14 @@ fun DashboardScreen(
 
         // Hero Balance Card with generated silk wave background
         item {
+            val animatedBalance = remember { Animatable(0f) }
+            LaunchedEffect(state.totalBalance) {
+                animatedBalance.animateTo(
+                    targetValue = state.totalBalance.toFloat(),
+                    animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing)
+                )
+            }
+            StaggeredFadeSlideIn(delayMillis = 0) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -169,11 +195,26 @@ fun DashboardScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Tổng số dư",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Color.White.copy(alpha = 0.85f)
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "Tổng số dư",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                            IconButton(
+                                onClick = { isBalanceHidden = !isBalanceHidden },
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .testTag("toggle_balance_visibility")
+                            ) {
+                                Icon(
+                                    imageVector = if (isBalanceHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = if (isBalanceHidden) "Hiện số dư" else "Ẩn số dư",
+                                    tint = Color.White.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                         Surface(
                             shape = RoundedCornerShape(20.dp),
                             color = Color.White.copy(alpha = 0.16f)
@@ -201,12 +242,18 @@ fun DashboardScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    Text(
-                        text = Formatters.formatVnd(state.totalBalance),
-                        style = MaterialTheme.typography.displayMedium,
-                        color = Color.White,
-                        maxLines = 1
-                    )
+                    AnimatedContent(
+                        targetState = isBalanceHidden,
+                        transitionSpec = { fadeIn(tween(180)).togetherWith(fadeOut(tween(140))) },
+                        label = "balance_visibility"
+                    ) { hidden ->
+                        Text(
+                            text = if (hidden) "•••••••• ₫" else Formatters.formatVnd(animatedBalance.value.toLong()),
+                            style = MaterialTheme.typography.displayMedium,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(18.dp))
 
@@ -216,14 +263,14 @@ fun DashboardScreen(
                     ) {
                         HeroCashPill(
                             label = "Thu nhập",
-                            amount = Formatters.formatVnd(state.monthlyIncome),
+                            amount = if (isBalanceHidden) "••••••" else Formatters.formatVnd(state.monthlyIncome),
                             icon = Icons.Rounded.ArrowDownward,
                             tint = Color(0xFF34D399),
                             modifier = Modifier.weight(1f)
                         )
                         HeroCashPill(
                             label = "Chi tiêu",
-                            amount = Formatters.formatVnd(state.monthlyExpense),
+                            amount = if (isBalanceHidden) "••••••" else Formatters.formatVnd(state.monthlyExpense),
                             icon = Icons.Rounded.ArrowUpward,
                             tint = Color(0xFFFB7185),
                             modifier = Modifier.weight(1f)
@@ -236,40 +283,31 @@ fun DashboardScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Button(
+                        FintechGradientButton(
+                            text = "Giao dịch",
+                            icon = Icons.Rounded.Add,
+                            gradientColors = listOf(Color(0xFF10B981), Color(0xFF059669)),
+                            height = 48.dp,
+                            cornerRadius = 16.dp,
                             onClick = onAddTransactionClick,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF10B981),
-                                contentColor = Color.White
-                            ),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
                                 .testTag("dashboard_add_tx_button")
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Giao dịch", maxLines = 1)
-                        }
-                        Button(
+                        )
+                        FintechGradientButton(
+                            text = "Nhập bằng AI",
+                            icon = Icons.Rounded.AutoAwesome,
+                            gradientColors = listOf(Color(0xFF6366F1), Color(0xFF8B5CF6)),
+                            height = 48.dp,
+                            cornerRadius = 16.dp,
                             onClick = onSmartAiInputClick,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF6366F1),
-                                contentColor = Color.White
-                            ),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
                                 .testTag("dashboard_ai_input_button")
-                        ) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Nhập bằng AI", maxLines = 1)
-                        }
+                        )
                     }
                 }
+            }
             }
         }
 
@@ -281,6 +319,7 @@ fun DashboardScreen(
                 expenseDiff > 0L -> "+${((expenseDiff * 100) / state.prevMonthExpense)}% so với T trước"
                 else -> "${((expenseDiff * 100) / state.prevMonthExpense)}% so với T trước"
             }
+            StaggeredFadeSlideIn(delayMillis = 70) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -302,18 +341,22 @@ fun DashboardScreen(
                     modifier = Modifier.weight(1f)
                 )
             }
+            }
         }
 
         // AI Health Check Card
         item {
-            AiHealthCheckCard(
-                state = healthCheckState,
-                onAnalyzeClick = onAnalyzeHealthClick
-            )
+            StaggeredFadeSlideIn(delayMillis = 130) {
+                AiHealthCheckCard(
+                    state = healthCheckState,
+                    onAnalyzeClick = onAnalyzeHealthClick
+                )
+            }
         }
 
         // Charts (responsive side-by-side on wide screens)
         item {
+            StaggeredFadeSlideIn(delayMillis = 190) {
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 if (maxWidth >= 680.dp) {
                     Row(
@@ -352,10 +395,12 @@ fun DashboardScreen(
                     }
                 }
             }
+            }
         }
 
         // Recent Transactions Header + Card
         item {
+            StaggeredFadeSlideIn(delayMillis = 250) {
             FintechCard {
                 Column(modifier = Modifier.padding(vertical = 12.dp)) {
                     Row(
@@ -408,9 +453,10 @@ fun DashboardScreen(
                     }
                 }
             }
+            }
         }
 
-        item { Spacer(modifier = Modifier.height(16.dp)) }
+        item { Spacer(modifier = Modifier.height(84.dp)) }
     }
 }
 

@@ -173,7 +173,7 @@ data class AiSettings(
         )
         const val DEFAULT_GEMINI_MODELS_CSV = "gemini-2.5-flash, gemini-2.0-flash, gemini-2.0-flash-lite"
         const val GROQ_BASE_URL = "https://api.groq.com/openai/v1"
-        const val GROQ_DEFAULT_MODEL = "llama-3.3-70b-versatile"
+        const val GROQ_DEFAULT_MODEL = "openai/gpt-oss-120b"
         const val OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
         const val OPENROUTER_DEFAULT_MODEL = "google/gemini-2.5-flash"
         const val DEFAULT_BACKUP_BASE_URL = GROQ_BASE_URL

@@ -1,8 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +27,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -41,16 +46,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.ChatMessageEntity
+import com.example.ui.components.bouncyPressScale
 import com.example.ui.theme.FinanceTheme
 
 private val quickCoachPrompts = listOf(
@@ -68,7 +83,8 @@ fun AiCoachScreen(
     errorMessage: String?,
     onSendMessage: (String) -> Unit,
     onClearHistory: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    aiProviderLabel: String = "Firebase AI"
 ) {
     val financeColors = FinanceTheme.colors
     var inputText by remember { mutableStateOf("") }
@@ -122,9 +138,10 @@ fun AiCoachScreen(
                         )
                     }
                     Text(
-                        text = "Kết nối trực tiếp dữ liệu giao dịch & ngân sách của bạn",
+                        text = "$aiProviderLabel • Dữ liệu giao dịch & ngân sách thực tế",
                         style = MaterialTheme.typography.labelSmall,
-                        color = financeColors.subtleText
+                        color = financeColors.subtleText,
+                        maxLines = 1
                     )
                 }
                 if (messages.isNotEmpty()) {
@@ -303,28 +320,45 @@ fun AiCoachScreen(
                         .weight(1f)
                         .testTag("ai_chat_input")
                 )
-                Surface(
-                    shape = CircleShape,
-                    color = if (inputText.isNotBlank() && !isSending) financeColors.aiAccent else MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    IconButton(
-                        onClick = {
-                            val toSend = inputText.trim()
-                            if (toSend.isNotEmpty()) {
-                                inputText = ""
-                                onSendMessage(toSend)
+                val canSend = inputText.isNotBlank() && !isSending
+                val sendInteraction = remember { MutableInteractionSource() }
+                val sendBgStart by animateColorAsState(
+                    targetValue = if (canSend) financeColors.aiAccent else MaterialTheme.colorScheme.surfaceVariant,
+                    animationSpec = tween(200),
+                    label = "send_bg_start"
+                )
+                val sendBgEnd by animateColorAsState(
+                    targetValue = if (canSend) financeColors.aiAccentSecondary else MaterialTheme.colorScheme.surfaceVariant,
+                    animationSpec = tween(200),
+                    label = "send_bg_end"
+                )
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .bouncyPressScale(sendInteraction, pressedScale = 0.9f)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(sendBgStart, sendBgEnd)))
+                        .clickable(
+                            interactionSource = sendInteraction,
+                            indication = null,
+                            enabled = canSend,
+                            onClick = {
+                                val toSend = inputText.trim()
+                                if (toSend.isNotEmpty()) {
+                                    inputText = ""
+                                    onSendMessage(toSend)
+                                }
                             }
-                        },
-                        enabled = inputText.isNotBlank() && !isSending,
-                        modifier = Modifier.testTag("ai_chat_send_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = "Gửi câu hỏi",
-                            tint = if (inputText.isNotBlank() && !isSending) Color.White else financeColors.subtleText
                         )
-                    }
+                        .testTag("ai_chat_send_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Send,
+                        contentDescription = "Gửi câu hỏi",
+                        tint = if (canSend) Color.White else financeColors.subtleText,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }
@@ -337,27 +371,153 @@ private fun ChatBubble(
     isUser: Boolean
 ) {
     val financeColors = FinanceTheme.colors
+    @Suppress("DEPRECATION")
+    val clipboardManager = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1500)
+            copied = false
+        }
+    }
+
+    val renderedText = remember(text, isUser, financeColors.isDark) {
+        if (isUser) AnnotatedString(text)
+        else parseBasicMarkdown(
+            raw = text,
+            codeBg = financeColors.aiContainer,
+            headingColor = financeColors.aiAccent
+        )
+    }
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
     ) {
-        Surface(
-            shape = RoundedCornerShape(
-                topStart = 18.dp,
-                topEnd = 18.dp,
-                bottomStart = if (isUser) 18.dp else 4.dp,
-                bottomEnd = if (isUser) 4.dp else 18.dp
-            ),
-            color = if (isUser) financeColors.aiAccent else MaterialTheme.colorScheme.surface,
-            border = if (isUser) null else BorderStroke(1.dp, financeColors.cardBorder),
-            modifier = Modifier.widthIn(max = 310.dp)
-        ) {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (isUser) Color.White else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-            )
+        Column(horizontalAlignment = if (isUser) Alignment.End else Alignment.Start) {
+            Surface(
+                shape = RoundedCornerShape(
+                    topStart = 18.dp,
+                    topEnd = 18.dp,
+                    bottomStart = if (isUser) 18.dp else 4.dp,
+                    bottomEnd = if (isUser) 4.dp else 18.dp
+                ),
+                color = if (isUser) financeColors.aiAccent else MaterialTheme.colorScheme.surface,
+                border = if (isUser) null else BorderStroke(1.dp, financeColors.cardBorder),
+                modifier = Modifier.widthIn(max = 316.dp)
+            ) {
+                Text(
+                    text = renderedText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (isUser) Color.White else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                )
+            }
+            if (!isUser && text.isNotBlank()) {
+                Row(
+                    modifier = Modifier
+                        .padding(start = 6.dp, top = 4.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            clipboardManager.setText(AnnotatedString(text))
+                            copied = true
+                        }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                        contentDescription = "Sao chép",
+                        tint = if (copied) financeColors.income else financeColors.subtleText,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = if (copied) "Đã chép" else "Sao chép",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (copied) financeColors.income else financeColors.subtleText
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun parseBasicMarkdown(
+    raw: String,
+    codeBg: Color,
+    headingColor: Color
+): AnnotatedString = buildAnnotatedString {
+    val lines = raw.replace("\r\n", "\n").split("\n")
+    lines.forEachIndexed { lineIndex, originalLine ->
+        val trimmed = originalLine.trimStart()
+        val isHeading = trimmed.startsWith("#")
+        val contentLine = when {
+            trimmed.startsWith("### ") -> trimmed.removePrefix("### ")
+            trimmed.startsWith("## ") -> trimmed.removePrefix("## ")
+            trimmed.startsWith("# ") -> trimmed.removePrefix("# ")
+            trimmed.startsWith("- ") -> "• " + trimmed.removePrefix("- ")
+            trimmed.startsWith("* ") -> "• " + trimmed.removePrefix("* ")
+            else -> originalLine
+        }
+
+        if (isHeading && (trimmed.startsWith("# ") || trimmed.startsWith("## ") || trimmed.startsWith("### "))) {
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = headingColor)) {
+                appendInlineMarkdown(contentLine, codeBg)
+            }
+        } else {
+            appendInlineMarkdown(contentLine, codeBg)
+        }
+
+        if (lineIndex < lines.lastIndex) append("\n")
+    }
+}
+
+private fun AnnotatedString.Builder.appendInlineMarkdown(line: String, codeBg: Color) {
+    var i = 0
+    while (i < line.length) {
+        when {
+            line.startsWith("**", i) -> {
+                val end = line.indexOf("**", i + 2)
+                if (end != -1) {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                        append(line.substring(i + 2, end))
+                    }
+                    i = end + 2
+                } else {
+                    append("**")
+                    i += 2
+                }
+            }
+            line[i] == '`' -> {
+                val end = line.indexOf('`', i + 1)
+                if (end != -1) {
+                    withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg)) {
+                        append(line.substring(i + 1, end))
+                    }
+                    i = end + 1
+                } else {
+                    append('`')
+                    i += 1
+                }
+            }
+            line[i] == '*' && (i + 1 < line.length && line[i + 1] != ' ') -> {
+                val end = line.indexOf('*', i + 1)
+                if (end != -1) {
+                    withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
+                        append(line.substring(i + 1, end))
+                    }
+                    i = end + 1
+                } else {
+                    append('*')
+                    i += 1
+                }
+            }
+            else -> {
+                append(line[i])
+                i += 1
+            }
         }
     }
 }

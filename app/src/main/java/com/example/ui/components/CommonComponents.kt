@@ -1,8 +1,19 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -104,11 +115,14 @@ fun TransactionRowItem(
     val payment = PaymentMethod.fromDisplayName(transaction.paymentMethod)
     val isIncome = transaction.type == "INCOME"
 
+    val interactionSource = remember { MutableInteractionSource() }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .bouncyPressScale(interactionSource, pressedScale = 0.985f)
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -248,8 +262,27 @@ fun AiHealthCheckCard(
         colors = listOf(financeColors.aiAccent, financeColors.aiAccentSecondary)
     )
 
+    val isLoading = state is AiTaskState.Loading
+    val infiniteTransition = rememberInfiniteTransition(label = "ai_refresh")
+    val refreshRotation by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "ai_refresh_rot"
+    )
+
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, financeColors.aiAccent.copy(alpha = 0.28f))
@@ -292,7 +325,9 @@ fun AiHealthCheckCard(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = "Làm mới phân tích AI",
                         tint = Color.White,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier
+                            .size(20.dp)
+                            .rotate(if (isLoading) refreshRotation else 0f)
                     )
                 }
             }
@@ -306,20 +341,15 @@ fun AiHealthCheckCard(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Button(
+                            FintechGradientButton(
+                                text = "Phân tích ngay bằng AI",
+                                icon = Icons.Rounded.AutoAwesome,
+                                gradientColors = listOf(financeColors.aiAccent, financeColors.aiAccentSecondary),
+                                height = 46.dp,
+                                cornerRadius = 14.dp,
                                 onClick = onAnalyzeClick,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = financeColors.aiAccent),
                                 modifier = Modifier.testTag("ai_health_analyze_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Phân tích ngay bằng AI")
-                            }
+                            )
                         }
                     }
 

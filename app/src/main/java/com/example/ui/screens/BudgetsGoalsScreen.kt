@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,8 +68,10 @@ import com.example.data.local.BudgetEntity
 import com.example.data.local.SavingsGoalEntity
 import com.example.data.model.FinanceCategory
 import com.example.ui.components.FintechCard
+import com.example.ui.components.FintechTintedButton
 import com.example.ui.theme.FinanceTheme
 import com.example.util.Formatters
+import com.example.util.VndVisualTransformation
 import com.example.viewmodel.BudgetProgressUi
 import java.util.Calendar
 
@@ -385,8 +391,13 @@ private fun BudgetCard(
                 }
             }
 
+            val animatedRatio by animateFloatAsState(
+                targetValue = item.ratio.coerceIn(0f, 1f),
+                animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
+                label = "budget_progress"
+            )
             LinearProgressIndicator(
-                progress = { item.ratio.coerceIn(0f, 1f) },
+                progress = { animatedRatio },
                 color = statusColor,
                 trackColor = statusBg,
                 strokeCap = StrokeCap.Round,
@@ -394,6 +405,20 @@ private fun BudgetCard(
                     .fillMaxWidth()
                     .height(10.dp)
                     .clip(RoundedCornerShape(8.dp))
+            )
+
+            val cal = Calendar.getInstance()
+            val daysRemaining = (cal.getActualMaximum(Calendar.DAY_OF_MONTH) - cal.get(Calendar.DAY_OF_MONTH) + 1).coerceAtLeast(1)
+            val remainingAmount = item.budget.limitAmount - item.spentAmount
+            val hintText = if (remainingAmount > 0L) {
+                "Còn $daysRemaining ngày • Nên chi ≤ ${Formatters.formatCompactVnd(remainingAmount / daysRemaining)}/ngày"
+            } else {
+                "Đã vượt ${Formatters.formatCompactVnd(-remainingAmount)} • Còn $daysRemaining ngày"
+            }
+            Text(
+                text = hintText,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (remainingAmount > 0L) financeColors.subtleText else financeColors.expense
             )
 
             Row(
@@ -463,8 +488,13 @@ private fun GoalCard(
                 }
             }
 
+            val animatedGoalRatio by animateFloatAsState(
+                targetValue = ratio,
+                animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
+                label = "goal_progress"
+            )
             LinearProgressIndicator(
-                progress = { ratio },
+                progress = { animatedGoalRatio },
                 color = financeColors.income,
                 trackColor = financeColors.incomeContainer,
                 strokeCap = StrokeCap.Round,
@@ -480,23 +510,34 @@ private fun GoalCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
+                    val remainingGoal = (goal.targetAmount - goal.currentAmount).coerceAtLeast(0L)
+                    val daysLeft = ((goal.deadlineMillis - System.currentTimeMillis()) / (1000L * 60 * 60 * 24)).coerceAtLeast(1L)
+                    val monthsLeft = (daysLeft / 30.0).coerceAtLeast(1.0)
+                    val perMonthHint = if (remainingGoal > 0L) (remainingGoal / monthsLeft).toLong() else 0L
+
                     Text(
                         text = "${Formatters.formatVnd(goal.currentAmount)} / ${Formatters.formatVnd(goal.targetAmount)}",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Đạt $pct% • Còn ${Formatters.formatVnd((goal.targetAmount - goal.currentAmount).coerceAtLeast(0L))}",
+                        text = if (remainingGoal > 0L) {
+                            "Đạt $pct% • Gợi ý ~${Formatters.formatCompactVnd(perMonthHint)}/tháng"
+                        } else {
+                            "Đã hoàn thành mục tiêu ($pct%)!"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = financeColors.income
                     )
                 }
-                OutlinedButton(
-                    onClick = onContribute,
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("+ Nạp tiền")
-                }
+                FintechTintedButton(
+                    text = "Nạp tiền",
+                    icon = Icons.Rounded.Add,
+                    containerColor = financeColors.incomeContainer,
+                    contentColor = financeColors.income,
+                    cornerRadius = 12.dp,
+                    onClick = onContribute
+                )
             }
         }
     }
@@ -543,6 +584,7 @@ private fun BudgetEditorDialog(
                     onValueChange = { raw -> limitText = raw.filter { it.isDigit() } },
                     label = { Text("Hạn mức tháng (VND)") },
                     suffix = { Text("₫") },
+                    visualTransformation = VndVisualTransformation(),
                     supportingText = {
                         val v = limitText.toLongOrNull() ?: 0L
                         if (v > 0L) Text(Formatters.formatVnd(v))
@@ -616,6 +658,7 @@ private fun GoalEditorDialog(
                     onValueChange = { raw -> targetText = raw.filter { it.isDigit() } },
                     label = { Text("Số tiền mục tiêu (VND)") },
                     suffix = { Text("₫") },
+                    visualTransformation = VndVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -625,6 +668,7 @@ private fun GoalEditorDialog(
                     onValueChange = { raw -> currentText = raw.filter { it.isDigit() } },
                     label = { Text("Số tiền hiện có (VND)") },
                     suffix = { Text("₫") },
+                    visualTransformation = VndVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -694,6 +738,7 @@ private fun ContributeGoalDialog(
                     onValueChange = { raw -> amountText = raw.filter { it.isDigit() } },
                     label = { Text("Số tiền muốn nạp (VND)") },
                     suffix = { Text("₫") },
+                    visualTransformation = VndVisualTransformation(),
                     supportingText = {
                         val v = amountText.toLongOrNull() ?: 0L
                         if (v > 0L) Text(Formatters.formatVnd(v))
@@ -702,6 +747,36 @@ private fun ContributeGoalDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        100_000L to "+100k",
+                        500_000L to "+500k",
+                        1_000_000L to "+1tr",
+                        2_000_000L to "+2tr",
+                        5_000_000L to "+5tr"
+                    ).forEach { (amt, label) ->
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { amountText = amt.toString() },
+                            shape = RoundedCornerShape(10.dp),
+                            color = FinanceTheme.colors.incomeContainer
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = FinanceTheme.colors.income,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+                }
             }
         },
         confirmButton = {

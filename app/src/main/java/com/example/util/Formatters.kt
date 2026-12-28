@@ -1,5 +1,9 @@
 package com.example.util
 
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import com.example.data.local.TransactionEntity
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -8,6 +12,53 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+
+/**
+ * Formats raw digit strings (e.g. "1500000") with Vietnamese dot separators ("1.500.000") while typing.
+ */
+class VndVisualTransformation : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val raw = text.text
+        if (raw.isEmpty()) return TransformedText(AnnotatedString(""), OffsetMapping.Identity)
+
+        val formatted = buildString {
+            val len = raw.length
+            for (i in 0 until len) {
+                append(raw[i])
+                val remaining = len - 1 - i
+                if (remaining > 0 && remaining % 3 == 0) {
+                    append('.')
+                }
+            }
+        }
+
+        val offsetMapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int {
+                val clamped = offset.coerceIn(0, raw.length)
+                if (clamped == 0) return 0
+                var dots = 0
+                for (i in 0 until clamped) {
+                    val remaining = raw.length - 1 - i
+                    if (remaining > 0 && remaining % 3 == 0 && i < clamped - 1) {
+                        dots++
+                    }
+                }
+                return (clamped + dots).coerceAtMost(formatted.length)
+            }
+
+            override fun transformedToOriginal(offset: Int): Int {
+                val clamped = offset.coerceIn(0, formatted.length)
+                var digits = 0
+                for (i in 0 until clamped) {
+                    if (formatted[i] != '.') digits++
+                }
+                return digits.coerceIn(0, raw.length)
+            }
+        }
+
+        return TransformedText(AnnotatedString(formatted), offsetMapping)
+    }
+}
 
 object Formatters {
     private val vietnameseSymbols = DecimalFormatSymbols(Locale("vi", "VN")).apply {

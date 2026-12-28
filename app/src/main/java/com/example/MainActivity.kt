@@ -7,8 +7,16 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -20,6 +28,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Dashboard
@@ -58,7 +68,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.local.TransactionEntity
+import com.example.data.model.AiProviderPriority
 import com.example.ui.components.AddEditTransactionSheet
+import com.example.ui.components.QuickAddSpeedDialFab
 import com.example.ui.components.SettingsDialog
 import com.example.ui.components.SmartAiInputSheet
 import com.example.ui.screens.AiCoachScreen
@@ -137,6 +149,7 @@ fun TaiChinhAiApp(
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var showSmartAiSheet by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var isFabExpanded by remember { mutableStateOf(false) }
 
     val dashboardState by viewModel.dashboardState.collectAsStateWithLifecycle()
     val aiSettings by viewModel.aiSettings.collectAsStateWithLifecycle()
@@ -160,9 +173,18 @@ fun TaiChinhAiApp(
         }
     }
 
+    // Collapse FAB when leaving tabs that show it
+    LaunchedEffect(currentTab) {
+        isFabExpanded = false
+    }
+
     // Back from secondary tabs returns to Dashboard
-    BackHandler(enabled = currentTab != AppTab.DASHBOARD) {
-        currentTab = AppTab.DASHBOARD
+    BackHandler(enabled = isFabExpanded || currentTab != AppTab.DASHBOARD) {
+        if (isFabExpanded) {
+            isFabExpanded = false
+        } else {
+            currentTab = AppTab.DASHBOARD
+        }
     }
 
     val exportCsvAction: () -> Unit = {
@@ -197,6 +219,7 @@ fun TaiChinhAiApp(
             onParseText = viewModel::parseTextWithAi,
             onParseReceipt = viewModel::parseReceiptWithAi,
             onToggleDraft = viewModel::toggleDraftSelection,
+            onUpdateDraft = viewModel::updateDraft,
             onSaveSelected = viewModel::saveParsedDrafts,
             onResetState = viewModel::resetSmartParseState,
             onDismiss = { showSmartAiSheet = false }
@@ -227,6 +250,22 @@ fun TaiChinhAiApp(
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             containerColor = MaterialTheme.colorScheme.background,
+            floatingActionButton = {
+                if (currentTab == AppTab.DASHBOARD || currentTab == AppTab.TRANSACTIONS) {
+                    QuickAddSpeedDialFab(
+                        expanded = isFabExpanded,
+                        onToggleExpanded = { isFabExpanded = !isFabExpanded },
+                        onAddManual = {
+                            editingTransaction = null
+                            showAddEditSheet = true
+                        },
+                        onAddWithAi = {
+                            viewModel.resetSmartParseState()
+                            showSmartAiSheet = true
+                        }
+                    )
+                }
+            },
             bottomBar = {
                 if (!useNavRail) {
                     NavigationBar(
@@ -237,14 +276,25 @@ fun TaiChinhAiApp(
                         AppTab.entries.forEach { tab ->
                             val selected = currentTab == tab
                             val activeColor = if (tab == AppTab.AI_COACH) financeColors.aiAccent else financeColors.income
+                            val showAlertBadge = tab == AppTab.BUDGETS && dashboardState.budgetAlertsCount > 0
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = { currentTab = tab },
                                 icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = tab.label
-                                    )
+                                    BadgedBox(
+                                        badge = {
+                                            if (showAlertBadge) {
+                                                Badge(containerColor = financeColors.expense) {
+                                                    Text("${dashboardState.budgetAlertsCount}")
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = tab.label
+                                        )
+                                    }
                                 },
                                 label = {
                                     Text(
@@ -265,6 +315,7 @@ fun TaiChinhAiApp(
                 }
             }
         ) { innerPadding ->
+            Box(modifier = Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -280,14 +331,25 @@ fun TaiChinhAiApp(
                         AppTab.entries.forEach { tab ->
                             val selected = currentTab == tab
                             val activeColor = if (tab == AppTab.AI_COACH) financeColors.aiAccent else financeColors.income
+                            val showAlertBadge = tab == AppTab.BUDGETS && dashboardState.budgetAlertsCount > 0
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = { currentTab = tab },
                                 icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = tab.label
-                                    )
+                                    BadgedBox(
+                                        badge = {
+                                            if (showAlertBadge) {
+                                                Badge(containerColor = financeColors.expense) {
+                                                    Text("${dashboardState.budgetAlertsCount}")
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = tab.label
+                                        )
+                                    }
                                 },
                                 label = { Text(tab.label, maxLines = 1) },
                                 colors = NavigationRailItemDefaults.colors(
@@ -305,10 +367,14 @@ fun TaiChinhAiApp(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     contentAlignment = Alignment.TopCenter
                 ) {
-                    Crossfade(
+                    AnimatedContent(
                         targetState = currentTab,
+                        transitionSpec = {
+                            (fadeIn(tween(220)) + slideInVertically(tween(240)) { it / 28 })
+                                .togetherWith(fadeOut(tween(140)))
+                        },
                         modifier = Modifier.widthIn(max = 960.dp).fillMaxSize(),
-                        label = "tab_crossfade"
+                        label = "tab_transition"
                     ) { tab ->
                         when (tab) {
                             AppTab.DASHBOARD -> DashboardScreen(
@@ -366,10 +432,37 @@ fun TaiChinhAiApp(
                                 isSending = isChatSending,
                                 errorMessage = chatError,
                                 onSendMessage = viewModel::sendChatMessage,
-                                onClearHistory = viewModel::clearChatHistory
+                                onClearHistory = viewModel::clearChatHistory,
+                                aiProviderLabel = when {
+                                    aiSettings.priority == AiProviderPriority.BACKUP_FIRST && aiSettings.hasBackupProvider ->
+                                        aiSettings.backupModel
+                                    aiSettings.hasGeminiApiKey ->
+                                        "Gemini REST"
+                                    aiSettings.hasBackupProvider ->
+                                        "Firebase + Backup"
+                                    else ->
+                                        "Firebase AI"
+                                }
                             )
                         }
                     }
+                }
+            }
+                AnimatedVisibility(
+                    visible = isFabExpanded,
+                    enter = fadeIn(tween(180)),
+                    exit = fadeOut(tween(140))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.32f))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { isFabExpanded = false }
+                            )
+                    )
                 }
             }
         }

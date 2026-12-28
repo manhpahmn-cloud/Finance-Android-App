@@ -8,6 +8,11 @@ import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,8 +37,10 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -78,6 +85,7 @@ import com.example.data.model.PaymentMethod
 import com.example.data.model.TransactionType
 import com.example.ui.theme.FinanceTheme
 import com.example.util.Formatters
+import com.example.util.VndVisualTransformation
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -150,6 +158,12 @@ fun AddEditTransactionSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .animateContentSize(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioLowBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
@@ -235,6 +249,7 @@ fun AddEditTransactionSheet(
                     val v = amountText.toLongOrNull() ?: 0L
                     if (v > 0L) Text(Formatters.formatVnd(v))
                 },
+                visualTransformation = VndVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("tx_amount_input"),
@@ -330,22 +345,32 @@ fun AddEditTransactionSheet(
             )
 
             val amountVal = amountText.toLongOrNull() ?: 0L
-            Button(
+            val saveStartColor by animateColorAsState(
+                targetValue = if (selectedType == TransactionType.INCOME) financeColors.income else financeColors.expense,
+                animationSpec = tween(220),
+                label = "save_btn_start"
+            )
+            val saveEndColor by animateColorAsState(
+                targetValue = if (selectedType == TransactionType.INCOME) Color(0xFF059669) else Color(0xFFBE123C),
+                animationSpec = tween(220),
+                label = "save_btn_end"
+            )
+            FintechGradientButton(
+                text = if (editing == null) "Lưu giao dịch" else "Cập nhật giao dịch",
+                gradientColors = listOf(saveStartColor, saveEndColor),
+                enabled = amountVal > 0L,
+                height = 52.dp,
+                cornerRadius = 16.dp,
                 onClick = {
                     if (amountVal > 0L) {
                         onSave(editing?.id, amountVal, selectedType, selectedCategory, selectedPayment, noteText, dateMillis)
                         onDismiss()
                     }
                 },
-                enabled = amountVal > 0L,
-                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
                     .testTag("tx_save_button")
-            ) {
-                Text(if (editing == null) "Lưu giao dịch" else "Cập nhật giao dịch")
-            }
+            )
         }
     }
 }
@@ -357,6 +382,7 @@ fun SmartAiInputSheet(
     onParseText: (String) -> Unit,
     onParseReceipt: (Bitmap, String) -> Unit,
     onToggleDraft: (String) -> Unit,
+    onUpdateDraft: (ParsedTransactionDraft) -> Unit = {},
     onSaveSelected: (List<ParsedTransactionDraft>) -> Unit,
     onResetState: () -> Unit,
     onDismiss: () -> Unit
@@ -367,6 +393,18 @@ fun SmartAiInputSheet(
 
     var inputText by remember { mutableStateOf("") }
     var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
+    var editingDraft by remember { mutableStateOf<ParsedTransactionDraft?>(null) }
+
+    editingDraft?.let { draftToEdit ->
+        EditAiDraftDialog(
+            draft = draftToEdit,
+            onDismiss = { editingDraft = null },
+            onSave = { updated ->
+                onUpdateDraft(updated)
+                editingDraft = null
+            }
+        )
+    }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -391,6 +429,12 @@ fun SmartAiInputSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .animateContentSize(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioLowBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
@@ -480,32 +524,32 @@ fun SmartAiInputSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(
+                FintechOutlinedPillButton(
+                    text = "Quét hóa đơn",
+                    icon = Icons.Rounded.Image,
+                    borderColor = financeColors.aiAccent.copy(alpha = 0.4f),
+                    contentColor = financeColors.aiAccent,
+                    enabled = state !is AiTaskState.Loading,
+                    height = 48.dp,
+                    cornerRadius = 14.dp,
                     onClick = {
                         photoPickerLauncher.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
-                    enabled = state !is AiTaskState.Loading,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("ai_pick_receipt_button")
-                ) {
-                    Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Quét hóa đơn")
-                }
+                    modifier = Modifier.weight(1f).testTag("ai_pick_receipt_button")
+                )
 
-                Button(
-                    onClick = { onParseText(inputText) },
+                FintechGradientButton(
+                    text = "Phân tích AI",
+                    icon = Icons.Rounded.AutoAwesome,
+                    gradientColors = listOf(financeColors.aiAccent, financeColors.aiAccentSecondary),
                     enabled = inputText.isNotBlank() && state !is AiTaskState.Loading,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = financeColors.aiAccent),
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("ai_parse_text_button")
-                ) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Phân tích AI")
-                }
+                    height = 48.dp,
+                    cornerRadius = 14.dp,
+                    onClick = { onParseText(inputText) },
+                    modifier = Modifier.weight(1f).testTag("ai_parse_text_button")
+                )
             }
 
             when (state) {
@@ -595,31 +639,164 @@ fun SmartAiInputSheet(
                                         color = financeColors.subtleText
                                     )
                                 }
-                                Text(
-                                    text = Formatters.formatVnd(draft.amount, showSign = true, isIncome = isIncome),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isIncome) financeColors.income else financeColors.expense
-                                )
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = Formatters.formatVnd(draft.amount, showSign = true, isIncome = isIncome),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isIncome) financeColors.income else financeColors.expense
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { editingDraft = draft },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = "Sửa giao dịch AI",
+                                        tint = financeColors.subtleText,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
                     }
 
-                    Button(
+                    FintechGradientButton(
+                        text = "Lưu $selectedCount giao dịch đã chọn",
+                        gradientColors = listOf(financeColors.income, Color(0xFF059669)),
+                        enabled = selectedCount > 0,
+                        height = 52.dp,
+                        cornerRadius = 16.dp,
                         onClick = {
                             onSaveSelected(drafts)
                             onDismiss()
                         },
-                        enabled = selectedCount > 0,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth().height(50.dp).testTag("ai_confirm_drafts_button")
-                    ) {
-                        Text("Lưu $selectedCount giao dịch đã chọn")
-                    }
+                        modifier = Modifier.fillMaxWidth().testTag("ai_confirm_drafts_button")
+                    )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun EditAiDraftDialog(
+    draft: ParsedTransactionDraft,
+    onDismiss: () -> Unit,
+    onSave: (ParsedTransactionDraft) -> Unit
+) {
+    var title by remember { mutableStateOf(draft.title) }
+    var amountText by remember { mutableStateOf(draft.amount.toString()) }
+    var selectedType by remember { mutableStateOf(draft.type) }
+    var selectedCategory by remember { mutableStateOf(draft.category) }
+    var selectedPayment by remember { mutableStateOf(draft.paymentMethod) }
+
+    val availableCategories = if (selectedType == TransactionType.INCOME) {
+        FinanceCategory.incomeCategories
+    } else {
+        FinanceCategory.expenseCategories
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Sửa giao dịch AI") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TransactionType.entries.forEach { type ->
+                        FilterChip(
+                            selected = selectedType == type,
+                            onClick = {
+                                selectedType = type
+                                val cats = if (type == TransactionType.INCOME) {
+                                    FinanceCategory.incomeCategories
+                                } else {
+                                    FinanceCategory.expenseCategories
+                                }
+                                if (selectedCategory !in cats) selectedCategory = cats.first()
+                            },
+                            label = { Text(type.label) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Mô tả") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { raw -> amountText = raw.filter { it.isDigit() } },
+                    label = { Text("Số tiền (VND)") },
+                    suffix = { Text("₫") },
+                    visualTransformation = VndVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("Danh mục", style = MaterialTheme.typography.labelLarge)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    availableCategories.forEach { cat ->
+                        FilterChip(
+                            selected = selectedCategory == cat,
+                            onClick = { selectedCategory = cat },
+                            label = { Text(cat.displayName) }
+                        )
+                    }
+                }
+                Text("Thanh toán", style = MaterialTheme.typography.labelLarge)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    PaymentMethod.entries.forEach { pm ->
+                        FilterChip(
+                            selected = selectedPayment == pm,
+                            onClick = { selectedPayment = pm },
+                            label = { Text(pm.displayName) }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            val amt = amountText.toLongOrNull() ?: 0L
+            Button(
+                onClick = {
+                    if (amt > 0L) {
+                        onSave(
+                            draft.copy(
+                                title = title.trim().ifBlank { selectedCategory.displayName },
+                                amount = amt,
+                                type = selectedType,
+                                category = selectedCategory,
+                                paymentMethod = selectedPayment
+                            )
+                        )
+                    }
+                },
+                enabled = amt > 0L
+            ) { Text("Lưu") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Hủy") }
+        }
+    )
 }
 
 @Suppress("DEPRECATION")
