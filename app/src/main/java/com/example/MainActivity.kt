@@ -1,0 +1,374 @@
+package com.example
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.PieChart
+import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.PieChart
+import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.local.TransactionEntity
+import com.example.ui.components.AddEditTransactionSheet
+import com.example.ui.components.SettingsDialog
+import com.example.ui.components.SmartAiInputSheet
+import com.example.ui.screens.AiCoachScreen
+import com.example.ui.screens.BudgetsGoalsScreen
+import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.TransactionsScreen
+import com.example.ui.theme.FinanceTheme
+import com.example.ui.theme.TaiChinhAiTheme
+import com.example.util.configureAppCheck
+import com.example.viewmodel.FinanceViewModel
+
+enum class AppTab(
+    val route: String,
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+) {
+    DASHBOARD("dashboard", "Tổng quan", Icons.Rounded.Dashboard, Icons.Outlined.Dashboard),
+    TRANSACTIONS("transactions", "Giao dịch", Icons.Rounded.ReceiptLong, Icons.Outlined.ReceiptLong),
+    BUDGETS("budgets", "Ngân sách", Icons.Rounded.PieChart, Icons.Outlined.PieChart),
+    AI_COACH("ai_coach", "Trợ lý AI", Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome)
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        // STEP 1: Configure Firebase App Check with launch intent BEFORE Compose UI or ViewModels.
+        configureAppCheck(this, intent)
+
+        enableEdgeToEdge()
+        setContent {
+            val viewModel: FinanceViewModel = viewModel()
+            val isDarkMode by viewModel.isDarkMode.collectAsStateWithLifecycle()
+
+            LaunchedEffect(isDarkMode) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (isDarkMode) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(
+                            android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT
+                        )
+                    },
+                    navigationBarStyle = if (isDarkMode) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(
+                            android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT
+                        )
+                    }
+                )
+            }
+
+            TaiChinhAiTheme(darkTheme = isDarkMode) {
+                TaiChinhAiApp(
+                    viewModel = viewModel,
+                    isDarkMode = isDarkMode
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun TaiChinhAiApp(
+    viewModel: FinanceViewModel,
+    isDarkMode: Boolean
+) {
+    val context = LocalContext.current
+    val financeColors = FinanceTheme.colors
+    var currentTab by rememberSaveable { mutableStateOf(AppTab.DASHBOARD) }
+    var showAddEditSheet by remember { mutableStateOf(false) }
+    var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
+    var showSmartAiSheet by remember { mutableStateOf(false) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
+
+    val dashboardState by viewModel.dashboardState.collectAsStateWithLifecycle()
+    val transactions by viewModel.transactions.collectAsStateWithLifecycle()
+    val budgetProgress by viewModel.budgetProgressList.collectAsStateWithLifecycle()
+    val goals by viewModel.goals.collectAsStateWithLifecycle()
+    val chatMessages by viewModel.chatMessages.collectAsStateWithLifecycle()
+    val smartParseState by viewModel.smartParseState.collectAsStateWithLifecycle()
+    val healthCheckState by viewModel.healthCheckState.collectAsStateWithLifecycle()
+    val streamingReply by viewModel.streamingReply.collectAsStateWithLifecycle()
+    val isChatSending by viewModel.isChatSending.collectAsStateWithLifecycle()
+    val chatError by viewModel.chatError.collectAsStateWithLifecycle()
+    val feedbackMsg by viewModel.userFeedbackMessage.collectAsStateWithLifecycle()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(feedbackMsg) {
+        feedbackMsg?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearFeedbackMessage()
+        }
+    }
+
+    // Back from secondary tabs returns to Dashboard
+    BackHandler(enabled = currentTab != AppTab.DASHBOARD) {
+        currentTab = AppTab.DASHBOARD
+    }
+
+    val exportCsvAction: () -> Unit = {
+        val csvContent = viewModel.buildCsvExport()
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/csv"
+            putExtra(Intent.EXTRA_SUBJECT, "Bao_cao_giao_dich_Tai_Chinh_AI.csv")
+            putExtra(Intent.EXTRA_TEXT, csvContent)
+        }
+        context.startActivity(Intent.createChooser(sendIntent, "Xuất dữ liệu giao dịch CSV"))
+    }
+
+    if (showAddEditSheet) {
+        AddEditTransactionSheet(
+            editing = editingTransaction,
+            onDismiss = {
+                showAddEditSheet = false
+                editingTransaction = null
+            },
+            onSave = { id, amt, type, cat, pm, note, dateMillis ->
+                viewModel.addOrUpdateTransaction(id, amt, type, cat, pm, note, dateMillis)
+            },
+            onDelete = { tx ->
+                viewModel.deleteTransaction(tx)
+            }
+        )
+    }
+
+    if (showSmartAiSheet) {
+        SmartAiInputSheet(
+            state = smartParseState,
+            onParseText = viewModel::parseTextWithAi,
+            onParseReceipt = viewModel::parseReceiptWithAi,
+            onToggleDraft = viewModel::toggleDraftSelection,
+            onSaveSelected = viewModel::saveParsedDrafts,
+            onResetState = viewModel::resetSmartParseState,
+            onDismiss = { showSmartAiSheet = false }
+        )
+    }
+
+    if (showSettingsDialog) {
+        SettingsDialog(
+            isDarkMode = isDarkMode,
+            onToggleDarkMode = viewModel::toggleDarkMode,
+            onExportCsv = exportCsvAction,
+            onResetDemoData = viewModel::resetDemoData,
+            onClearAllData = viewModel::clearAllData,
+            onDismiss = { showSettingsDialog = false }
+        )
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        val useNavRail = maxWidth >= 840.dp
+
+        Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            containerColor = MaterialTheme.colorScheme.background,
+            bottomBar = {
+                if (!useNavRail) {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        windowInsets = WindowInsets.navigationBars,
+                        tonalElevation = 0.dp
+                    ) {
+                        AppTab.entries.forEach { tab ->
+                            val selected = currentTab == tab
+                            val activeColor = if (tab == AppTab.AI_COACH) financeColors.aiAccent else financeColors.income
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { currentTab = tab },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = tab.label
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = tab.label,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = activeColor,
+                                    selectedTextColor = activeColor,
+                                    indicatorColor = activeColor.copy(alpha = 0.14f)
+                                ),
+                                modifier = Modifier.testTag("nav_${tab.route}")
+                            )
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (useNavRail) {
+                    NavigationRail(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                    ) {
+                        AppTab.entries.forEach { tab ->
+                            val selected = currentTab == tab
+                            val activeColor = if (tab == AppTab.AI_COACH) financeColors.aiAccent else financeColors.income
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { currentTab = tab },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = tab.label
+                                    )
+                                },
+                                label = { Text(tab.label, maxLines = 1) },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = activeColor,
+                                    selectedTextColor = activeColor,
+                                    indicatorColor = activeColor.copy(alpha = 0.14f)
+                                ),
+                                modifier = Modifier.testTag("rail_${tab.route}")
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Crossfade(
+                        targetState = currentTab,
+                        modifier = Modifier.widthIn(max = 960.dp).fillMaxSize(),
+                        label = "tab_crossfade"
+                    ) { tab ->
+                        when (tab) {
+                            AppTab.DASHBOARD -> DashboardScreen(
+                                state = dashboardState,
+                                healthCheckState = healthCheckState,
+                                isDarkMode = isDarkMode,
+                                onToggleDarkMode = viewModel::toggleDarkMode,
+                                onOpenSettings = { showSettingsDialog = true },
+                                onAddTransactionClick = {
+                                    editingTransaction = null
+                                    showAddEditSheet = true
+                                },
+                                onSmartAiInputClick = {
+                                    viewModel.resetSmartParseState()
+                                    showSmartAiSheet = true
+                                },
+                                onAnalyzeHealthClick = viewModel::generateAiHealthCheck,
+                                onViewAllTransactions = { currentTab = AppTab.TRANSACTIONS },
+                                onTransactionClick = { tx ->
+                                    editingTransaction = tx
+                                    showAddEditSheet = true
+                                }
+                            )
+
+                            AppTab.TRANSACTIONS -> TransactionsScreen(
+                                transactions = transactions,
+                                onAddClick = {
+                                    editingTransaction = null
+                                    showAddEditSheet = true
+                                },
+                                onSmartAiClick = {
+                                    viewModel.resetSmartParseState()
+                                    showSmartAiSheet = true
+                                },
+                                onExportCsv = exportCsvAction,
+                                onTransactionClick = { tx ->
+                                    editingTransaction = tx
+                                    showAddEditSheet = true
+                                }
+                            )
+
+                            AppTab.BUDGETS -> BudgetsGoalsScreen(
+                                budgets = budgetProgress,
+                                goals = goals,
+                                onUpsertBudget = viewModel::upsertBudget,
+                                onDeleteBudget = viewModel::deleteBudget,
+                                onSaveGoal = viewModel::saveGoal,
+                                onContributeGoal = viewModel::contributeToGoal,
+                                onDeleteGoal = viewModel::deleteGoal
+                            )
+
+                            AppTab.AI_COACH -> AiCoachScreen(
+                                messages = chatMessages,
+                                streamingReply = streamingReply,
+                                isSending = isChatSending,
+                                errorMessage = chatError,
+                                onSendMessage = viewModel::sendChatMessage,
+                                onClearHistory = viewModel::clearChatHistory
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,640 @@
+package com.example.ui.components
+
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.data.local.TransactionEntity
+import com.example.data.model.AiTaskState
+import com.example.data.model.FinanceCategory
+import com.example.data.model.ParsedTransactionDraft
+import com.example.data.model.PaymentMethod
+import com.example.data.model.TransactionType
+import com.example.ui.theme.FinanceTheme
+import com.example.util.Formatters
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AddEditTransactionSheet(
+    editing: TransactionEntity?,
+    onDismiss: () -> Unit,
+    onSave: (
+        existingId: Long?,
+        amount: Long,
+        type: TransactionType,
+        category: FinanceCategory,
+        paymentMethod: PaymentMethod,
+        note: String,
+        dateMillis: Long
+    ) -> Unit,
+    onDelete: ((TransactionEntity) -> Unit)? = null
+) {
+    val financeColors = FinanceTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    var selectedType by remember {
+        mutableStateOf(editing?.let { TransactionType.fromKey(it.type) } ?: TransactionType.EXPENSE)
+    }
+    var amountText by remember { mutableStateOf(editing?.amount?.toString() ?: "") }
+    var selectedCategory by remember {
+        mutableStateOf(
+            editing?.let { FinanceCategory.fromDisplayName(it.category) }
+                ?: FinanceCategory.FOOD
+        )
+    }
+    var selectedPayment by remember {
+        mutableStateOf(
+            editing?.let { PaymentMethod.fromDisplayName(it.paymentMethod) }
+                ?: PaymentMethod.E_WALLET
+        )
+    }
+    var noteText by remember { mutableStateOf(editing?.note ?: "") }
+    var dateMillis by remember { mutableLongStateOf(editing?.dateMillis ?: System.currentTimeMillis()) }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    val availableCategories = if (selectedType == TransactionType.INCOME) {
+        FinanceCategory.incomeCategories
+    } else {
+        FinanceCategory.expenseCategories
+    }
+
+    if (showDatePicker) {
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = dateMillis)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    datePickerState.selectedDateMillis?.let { dateMillis = it }
+                    showDatePicker = false
+                }) { Text("Chọn") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text("Hủy") }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (editing == null) "Thêm giao dịch mới" else "Sửa giao dịch",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (editing != null && onDelete != null) {
+                    IconButton(
+                        onClick = {
+                            onDelete(editing)
+                            onDismiss()
+                        },
+                        modifier = Modifier.testTag("delete_transaction_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Delete,
+                            contentDescription = "Xóa giao dịch",
+                            tint = financeColors.expense
+                        )
+                    }
+                }
+            }
+
+            // Segmented Expense / Income Toggle
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                TransactionType.entries.forEach { type ->
+                    val active = selectedType == type
+                    val activeBg = if (type == TransactionType.INCOME) financeColors.income else financeColors.expense
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                selectedType = type
+                                val cats = if (type == TransactionType.INCOME) {
+                                    FinanceCategory.incomeCategories
+                                } else {
+                                    FinanceCategory.expenseCategories
+                                }
+                                if (selectedCategory !in cats) selectedCategory = cats.first()
+                            },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (active) activeBg else Color.Transparent
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = type.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Amount Input
+            OutlinedTextField(
+                value = amountText,
+                onValueChange = { raw -> amountText = raw.filter { it.isDigit() } },
+                label = { Text("Số tiền (VND)") },
+                placeholder = { Text("Ví dụ: 150000") },
+                suffix = { Text("₫") },
+                supportingText = {
+                    val v = amountText.toLongOrNull() ?: 0L
+                    if (v > 0L) Text(Formatters.formatVnd(v))
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("tx_amount_input"),
+                shape = RoundedCornerShape(14.dp)
+            )
+
+            // Quick VND Amount Chips
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(50_000L to "50k", 100_000L to "100k", 250_000L to "250k", 500_000L to "500k", 1_000_000L to "1tr").forEach { (amt, label) ->
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { amountText = amt.toString() },
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            // Category Selection
+            Text("Danh mục", style = MaterialTheme.typography.labelLarge)
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                availableCategories.forEach { cat ->
+                    FilterChip(
+                        selected = selectedCategory == cat,
+                        onClick = { selectedCategory = cat },
+                        label = { Text(cat.displayName) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = cat.icon,
+                                contentDescription = null,
+                                tint = if (selectedCategory == cat) cat.color else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = cat.color.copy(alpha = 0.16f)
+                        )
+                    )
+                }
+            }
+
+            // Payment Method Selection
+            Text("Phương thức thanh toán", style = MaterialTheme.typography.labelLarge)
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PaymentMethod.entries.forEach { pm ->
+                    FilterChip(
+                        selected = selectedPayment == pm,
+                        onClick = { selectedPayment = pm },
+                        label = { Text(pm.displayName) },
+                        leadingIcon = {
+                            Icon(pm.icon, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                    )
+                }
+            }
+
+            // Date & Note
+            OutlinedButton(
+                onClick = { showDatePicker = true },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Ngày: ${Formatters.formatDate(dateMillis)}")
+            }
+
+            OutlinedTextField(
+                value = noteText,
+                onValueChange = { noteText = it },
+                label = { Text("Ghi chú") },
+                placeholder = { Text("Ví dụ: Bún bò Huế trưa nay") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("tx_note_input"),
+                shape = RoundedCornerShape(14.dp)
+            )
+
+            val amountVal = amountText.toLongOrNull() ?: 0L
+            Button(
+                onClick = {
+                    if (amountVal > 0L) {
+                        onSave(editing?.id, amountVal, selectedType, selectedCategory, selectedPayment, noteText, dateMillis)
+                        onDismiss()
+                    }
+                },
+                enabled = amountVal > 0L,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("tx_save_button")
+            ) {
+                Text(if (editing == null) "Lưu giao dịch" else "Cập nhật giao dịch")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SmartAiInputSheet(
+    state: AiTaskState<List<ParsedTransactionDraft>>,
+    onParseText: (String) -> Unit,
+    onParseReceipt: (Bitmap, String) -> Unit,
+    onToggleDraft: (String) -> Unit,
+    onSaveSelected: (List<ParsedTransactionDraft>) -> Unit,
+    onResetState: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val financeColors = FinanceTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    var inputText by remember { mutableStateOf("") }
+    var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            selectedImageUri = uri
+            val bitmap = loadBitmapFromUri(context, uri)
+            if (bitmap != null) {
+                onParseReceipt(bitmap, inputText)
+            }
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = {
+            onResetState()
+            onDismiss()
+        },
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(financeColors.aiContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = financeColors.aiAccent
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    Text(
+                        text = "Nhập liệu thông minh AI",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Gõ câu tiếng Việt tự nhiên hoặc chọn ảnh hóa đơn",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = financeColors.subtleText
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = inputText,
+                onValueChange = { inputText = it },
+                label = { Text("Mô tả chi tiêu / thu nhập") },
+                placeholder = { Text("Ăn trưa bún bò 65k và cà phê 35k trả bằng Momo") },
+                minLines = 2,
+                maxLines = 4,
+                modifier = Modifier.fillMaxWidth().testTag("ai_smart_input_field"),
+                shape = RoundedCornerShape(14.dp)
+            )
+
+            // Example Prompt Chips
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    "Ăn trưa bún bò 65k và cà phê 35k trả bằng Momo",
+                    "Đổ xăng 80k tiền mặt, mua sách 180k thẻ tín dụng",
+                    "Nhận lương tháng 25tr chuyển khoản"
+                ).forEach { example ->
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { inputText = example },
+                        shape = RoundedCornerShape(10.dp),
+                        color = financeColors.aiContainer
+                    ) {
+                        Text(
+                            text = example,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = financeColors.aiAccent,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            if (selectedImageUri != null) {
+                AsyncImage(
+                    model = selectedImageUri,
+                    contentDescription = "Ảnh hóa đơn đã chọn",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    enabled = state !is AiTaskState.Loading,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("ai_pick_receipt_button")
+                ) {
+                    Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Quét hóa đơn")
+                }
+
+                Button(
+                    onClick = { onParseText(inputText) },
+                    enabled = inputText.isNotBlank() && state !is AiTaskState.Loading,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = financeColors.aiAccent),
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("ai_parse_text_button")
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Phân tích AI")
+                }
+            }
+
+            when (state) {
+                is AiTaskState.Idle -> Unit
+                is AiTaskState.Loading -> {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = financeColors.aiContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                strokeWidth = 2.5.dp,
+                                color = financeColors.aiAccent
+                            )
+                            Text(
+                                text = "Gemini đang tách giao dịch tự động...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = financeColors.aiAccent
+                            )
+                        }
+                    }
+                }
+
+                is AiTaskState.Error -> {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = financeColors.expenseContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = state.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = financeColors.expense,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                }
+
+                is AiTaskState.Success -> {
+                    val drafts = state.data
+                    val selectedCount = drafts.count { it.selected }
+                    Text(
+                        text = "Xác nhận ${drafts.size} giao dịch AI đã tách:",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    drafts.forEach { draft ->
+                        val isIncome = draft.type == TransactionType.INCOME
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onToggleDraft(draft.id) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (draft.selected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (draft.selected) financeColors.aiAccent else financeColors.cardBorder
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (draft.selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                    contentDescription = if (draft.selected) "Đã chọn" else "Chưa chọn",
+                                    tint = if (draft.selected) financeColors.aiAccent else financeColors.subtleText
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = draft.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "${draft.category.displayName} • ${draft.paymentMethod.displayName} • ${Formatters.formatDate(draft.dateMillis)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = financeColors.subtleText
+                                    )
+                                }
+                                Text(
+                                    text = Formatters.formatVnd(draft.amount, showSign = true, isIncome = isIncome),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isIncome) financeColors.income else financeColors.expense
+                                )
+                            }
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            onSaveSelected(drafts)
+                            onDismiss()
+                        },
+                        enabled = selectedCount > 0,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(50.dp).testTag("ai_confirm_drafts_button")
+                    ) {
+                        Text("Lưu $selectedCount giao dịch đã chọn")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Suppress("DEPRECATION")
+private fun loadBitmapFromUri(context: android.content.Context, uri: Uri): Bitmap? {
+    return try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val source = ImageDecoder.createSource(context.contentResolver, uri)
+            ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.isMutableRequired = true
+            }
+        } else {
+            MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+        }
+    } catch (_: Exception) {
+        null
+    }
+}
