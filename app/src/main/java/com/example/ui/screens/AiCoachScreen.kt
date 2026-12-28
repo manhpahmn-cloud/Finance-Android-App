@@ -303,11 +303,7 @@ fun AiCoachScreen(
                     }
                 } else {
                     itemsIndexed(messages, key = { _, item -> item.id }) { _, msg ->
-                        AnimatedVisibility(
-                            visible = true,
-                            enter = fadeIn(tween(220)) +
-                                slideInVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy)) { it / 4 }
-                        ) {
+                        StaggeredFadeSlideIn(delayMillis = 0) {
                             ChatBubble(
                                 text = msg.text,
                                 isUser = msg.role == "user",
