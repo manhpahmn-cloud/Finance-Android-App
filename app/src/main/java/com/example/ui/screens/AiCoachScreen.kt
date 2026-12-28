@@ -65,8 +65,14 @@ import kotlinx.coroutines.delay
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.ChatMessageEntity
+import com.example.data.model.FinanceCategory
+import com.example.data.model.PaymentMethod
+import com.example.data.model.TransactionType
+import com.example.ui.components.FintechTintedButton
 import com.example.ui.components.bouncyPressScale
 import com.example.ui.theme.FinanceTheme
+import com.example.util.Formatters
+import org.json.JSONObject
 
 private val quickCoachPrompts = listOf(
     "Tháng này tôi có thể tiết kiệm thêm bao nhiêu?",
@@ -84,7 +90,14 @@ fun AiCoachScreen(
     onSendMessage: (String) -> Unit,
     onClearHistory: () -> Unit,
     modifier: Modifier = Modifier,
-    aiProviderLabel: String = "Firebase AI"
+    aiProviderLabel: String = "Firebase AI",
+    onQuickAddTransaction: (
+        amount: Long,
+        type: TransactionType,
+        category: FinanceCategory,
+        paymentMethod: PaymentMethod,
+        note: String
+    ) -> Unit = { _, _, _, _, _ -> }
 ) {
     val financeColors = FinanceTheme.colors
     var inputText by remember { mutableStateOf("") }
@@ -241,7 +254,8 @@ fun AiCoachScreen(
                 items(messages, key = { it.id }) { msg ->
                     ChatBubble(
                         text = msg.text,
-                        isUser = msg.role == "user"
+                        isUser = msg.role == "user",
+                        onQuickAddTransaction = onQuickAddTransaction
                     )
                 }
 
@@ -368,12 +382,20 @@ fun AiCoachScreen(
 @Composable
 private fun ChatBubble(
     text: String,
-    isUser: Boolean
+    isUser: Boolean,
+    onQuickAddTransaction: (
+        amount: Long,
+        type: TransactionType,
+        category: FinanceCategory,
+        paymentMethod: PaymentMethod,
+        note: String
+    ) -> Unit = { _, _, _, _, _ -> }
 ) {
     val financeColors = FinanceTheme.colors
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
+    var actionSaved by remember { mutableStateOf(false) }
 
     LaunchedEffect(copied) {
         if (copied) {
@@ -382,10 +404,15 @@ private fun ChatBubble(
         }
     }
 
-    val renderedText = remember(text, isUser, financeColors.isDark) {
-        if (isUser) AnnotatedString(text)
+    val (cleanText, suggestedTx) = remember(text, isUser) {
+        if (isUser) text to null
+        else extractCoachTxAction(text)
+    }
+
+    val renderedText = remember(cleanText, isUser, financeColors.isDark) {
+        if (isUser) AnnotatedString(cleanText)
         else parseBasicMarkdown(
-            raw = text,
+            raw = cleanText,
             codeBg = financeColors.aiContainer,
             headingColor = financeColors.aiAccent
         )
@@ -414,13 +441,63 @@ private fun ChatBubble(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                 )
             }
-            if (!isUser && text.isNotBlank()) {
+            if (suggestedTx != null && !isUser) {
+                val isIncome = suggestedTx.type == TransactionType.INCOME
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isIncome) financeColors.incomeContainer else financeColors.expenseContainer,
+                    border = BorderStroke(1.dp, (if (isIncome) financeColors.income else financeColors.expense).copy(alpha = 0.25f)),
+                    modifier = Modifier
+                        .padding(top = 6.dp)
+                        .widthIn(max = 300.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = suggestedTx.title,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "${suggestedTx.category.displayName} • ${Formatters.formatVnd(suggestedTx.amount, showSign = true, isIncome = isIncome)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isIncome) financeColors.income else financeColors.expense
+                            )
+                        }
+                        FintechTintedButton(
+                            text = if (actionSaved) "Đã lưu" else "Lưu",
+                            icon = if (actionSaved) Icons.Rounded.Check else null,
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = if (isIncome) financeColors.income else financeColors.expense,
+                            enabled = !actionSaved,
+                            cornerRadius = 10.dp,
+                            onClick = {
+                                actionSaved = true
+                                onQuickAddTransaction(
+                                    suggestedTx.amount,
+                                    suggestedTx.type,
+                                    suggestedTx.category,
+                                    suggestedTx.paymentMethod,
+                                    suggestedTx.title
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+            if (!isUser && cleanText.isNotBlank()) {
                 Row(
                     modifier = Modifier
                         .padding(start = 6.dp, top = 4.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable {
-                            clipboardManager.setText(AnnotatedString(text))
+                            clipboardManager.setText(AnnotatedString(cleanText))
                             copied = true
                         }
                         .padding(horizontal = 6.dp, vertical = 2.dp),
@@ -442,6 +519,34 @@ private fun ChatBubble(
             }
         }
     }
+}
+
+private data class CoachSuggestedTx(
+    val title: String,
+    val amount: Long,
+    val type: TransactionType,
+    val category: FinanceCategory,
+    val paymentMethod: PaymentMethod
+)
+
+private val CREATE_TX_MARKER_REGEX = Regex("""\[\[CREATE_TX:(\{.*?\})\]\]""", RegexOption.DOT_MATCHES_ALL)
+
+private fun extractCoachTxAction(raw: String): Pair<String, CoachSuggestedTx?> {
+    val match = CREATE_TX_MARKER_REGEX.find(raw) ?: return raw to null
+    val cleaned = raw.removeRange(match.range).trim()
+    val suggestion = runCatching {
+        val obj = JSONObject(match.groupValues[1])
+        val amount = obj.optLong("amount", 0L)
+        if (amount <= 0L) return@runCatching null
+        CoachSuggestedTx(
+            title = obj.optString("title", "Giao dịch").ifBlank { "Giao dịch" },
+            amount = amount,
+            type = TransactionType.fromKey(obj.optString("type", "EXPENSE")),
+            category = FinanceCategory.fromDisplayName(obj.optString("category", "Khác")),
+            paymentMethod = PaymentMethod.fromDisplayName(obj.optString("paymentMethod", "Tiền mặt"))
+        )
+    }.getOrNull()
+    return cleaned to suggestion
 }
 
 private fun parseBasicMarkdown(

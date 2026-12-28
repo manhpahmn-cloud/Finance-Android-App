@@ -20,10 +20,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -43,9 +46,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.local.PendingNotificationEntity
 import com.example.data.local.TransactionEntity
 import com.example.data.model.FinanceCategory
 import com.example.ui.components.FintechCard
+import com.example.ui.components.FintechTintedButton
 import com.example.ui.components.TransactionRowItem
 import com.example.ui.theme.FinanceTheme
 import com.example.util.Formatters
@@ -65,6 +70,10 @@ private enum class TypeFilter(val label: String) {
 @Composable
 fun TransactionsScreen(
     transactions: List<TransactionEntity>,
+    pendingNotifications: List<PendingNotificationEntity> = emptyList(),
+    onConfirmPending: (PendingNotificationEntity) -> Unit = {},
+    onDismissPending: (PendingNotificationEntity) -> Unit = {},
+    onConfirmAllPending: () -> Unit = {},
     onAddClick: () -> Unit,
     onSmartAiClick: () -> Unit,
     onExportCsv: () -> Unit,
@@ -245,6 +254,96 @@ fun TransactionsScreen(
                         )
                     }
                 )
+            }
+        }
+
+        // Pending Bank Notification Queue
+        if (pendingNotifications.isNotEmpty()) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = financeColors.aiContainer
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NotificationsActive,
+                                contentDescription = null,
+                                tint = financeColors.aiAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Từ thông báo (${pendingNotifications.size})",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = financeColors.aiAccent
+                            )
+                        }
+                        TextButton(onClick = onConfirmAllPending) {
+                            Text("Lưu tất cả")
+                        }
+                    }
+                    pendingNotifications.take(3).forEach { pending ->
+                        val isInc = pending.type == "INCOME"
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${pending.appLabel} • ${pending.suggestedCategory}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = financeColors.subtleText
+                                    )
+                                    Text(
+                                        text = Formatters.formatVnd(pending.amount, showSign = true, isIncome = isInc),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isInc) financeColors.income else financeColors.expense
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onDismissPending(pending) },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Bỏ qua",
+                                        tint = financeColors.subtleText,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                FintechTintedButton(
+                                    text = "Lưu",
+                                    icon = Icons.Rounded.Check,
+                                    containerColor = financeColors.incomeContainer,
+                                    contentColor = financeColors.income,
+                                    cornerRadius = 10.dp,
+                                    onClick = { onConfirmPending(pending) }
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 

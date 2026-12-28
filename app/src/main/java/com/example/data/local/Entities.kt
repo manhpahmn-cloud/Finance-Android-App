@@ -41,3 +41,42 @@ data class ChatMessageEntity(
     val text: String,
     val timestamp: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "recurring_transactions")
+data class RecurringTransactionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val amount: Long,
+    val type: String, // "INCOME" or "EXPENSE"
+    val category: String,
+    val paymentMethod: String,
+    val dayOfMonth: Int, // 1..31
+    val lastGeneratedYearMonth: String = "", // e.g. "2026-12"
+    val enabled: Boolean = true
+)
+
+@Entity(tableName = "pending_notifications")
+data class PendingNotificationEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val packageName: String,
+    val appLabel: String,
+    val rawText: String,
+    val amount: Long,
+    val type: String, // "INCOME" or "EXPENSE"
+    val suggestedCategory: String,
+    val suggestedPaymentMethod: String,
+    val timestamp: Long = System.currentTimeMillis(),
+    val status: String = "PENDING" // "PENDING", "SAVED", "DISMISSED"
+)
+
+@Entity(tableName = "cached_health_reports")
+data class CachedHealthReportEntity(
+    @PrimaryKey val yearMonthKey: String, // e.g. "2026-12"
+    val score: Int,
+    val statusLabel: String,
+    val headline: String,
+    val summary: String,
+    val anomaliesJson: String,
+    val tipsJson: String,
+    val generatedAtMillis: Long = System.currentTimeMillis()
+)

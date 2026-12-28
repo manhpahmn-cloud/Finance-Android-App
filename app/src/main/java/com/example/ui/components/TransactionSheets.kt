@@ -1,10 +1,13 @@
 package com.example.ui.components
 
+import android.app.Activity
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,6 +42,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -418,6 +422,22 @@ fun SmartAiInputSheet(
         }
     }
 
+    val voiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
+            if (spoken.isNotEmpty()) {
+                inputText = spoken
+                onParseText(spoken)
+            }
+        }
+    }
+
     ModalBottomSheet(
         onDismissRequest = {
             onResetState()
@@ -474,6 +494,29 @@ fun SmartAiInputSheet(
                 onValueChange = { inputText = it },
                 label = { Text("Mô tả chi tiêu / thu nhập") },
                 placeholder = { Text("Ăn trưa bún bò 65k và cà phê 35k trả bằng Momo") },
+                trailingIcon = {
+                    IconButton(
+                        onClick = {
+                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                putExtra(
+                                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                                )
+                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
+                                putExtra(RecognizerIntent.EXTRA_PROMPT, "Nói giao dịch (VD: Ăn phở 55k tiền mặt)")
+                            }
+                            runCatching { voiceLauncher.launch(intent) }
+                        },
+                        enabled = state !is AiTaskState.Loading,
+                        modifier = Modifier.testTag("ai_voice_input_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = "Nhập bằng giọng nói",
+                            tint = financeColors.aiAccent
+                        )
+                    }
+                },
                 minLines = 2,
                 maxLines = 4,
                 modifier = Modifier.fillMaxWidth().testTag("ai_smart_input_field"),

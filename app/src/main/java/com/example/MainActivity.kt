@@ -1,12 +1,16 @@
 package com.example
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -56,8 +60,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -69,6 +75,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.local.TransactionEntity
 import com.example.data.model.AiProviderPriority
+import com.example.service.BankNotificationListenerService
 import com.example.ui.components.AddEditTransactionSheet
 import com.example.ui.components.QuickAddSpeedDialFab
 import com.example.ui.components.SettingsDialog
@@ -157,14 +164,48 @@ fun TaiChinhAiApp(
     val budgetProgress by viewModel.budgetProgressList.collectAsStateWithLifecycle()
     val goals by viewModel.goals.collectAsStateWithLifecycle()
     val chatMessages by viewModel.chatMessages.collectAsStateWithLifecycle()
+    val recurringTransactions by viewModel.recurringTransactions.collectAsStateWithLifecycle()
+    val pendingNotifications by viewModel.pendingNotifications.collectAsStateWithLifecycle()
     val smartParseState by viewModel.smartParseState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+
+    val backupJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val json = viewModel.buildJsonBackup()
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    }
+                    snackbarHostState.showSnackbar("Đã sao lưu JSON thành công")
+                }.onFailure {
+                    snackbarHostState.showSnackbar("Không thể ghi file sao lưu")
+                }
+            }
+        }
+    }
+
+    val restoreJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            coroutineScope.launch {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                }.getOrNull()?.let { content ->
+                    viewModel.restoreFromJsonBackup(content)
+                }
+            }
+        }
+    }
     val healthCheckState by viewModel.healthCheckState.collectAsStateWithLifecycle()
     val streamingReply by viewModel.streamingReply.collectAsStateWithLifecycle()
     val isChatSending by viewModel.isChatSending.collectAsStateWithLifecycle()
     val chatError by viewModel.chatError.collectAsStateWithLifecycle()
     val feedbackMsg by viewModel.userFeedbackMessage.collectAsStateWithLifecycle()
-
-    val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(feedbackMsg) {
         feedbackMsg?.let { msg ->
@@ -227,12 +268,23 @@ fun TaiChinhAiApp(
     }
 
     if (showSettingsDialog) {
+        val isNotifEnabled = BankNotificationListenerService.isNotificationListenerEnabled(context)
         SettingsDialog(
             isDarkMode = isDarkMode,
             aiSettings = aiSettings,
+            isNotifListenerEnabled = isNotifEnabled,
+            onOpenNotifListenerSettings = {
+                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            },
             onToggleDarkMode = viewModel::toggleDarkMode,
             onSaveAiSettings = viewModel::saveAiSettings,
             onExportCsv = exportCsvAction,
+            onBackupJson = {
+                backupJsonLauncher.launch("TaiChinhAI_Backup.json")
+            },
+            onRestoreJson = {
+                restoreJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            },
             onResetDemoData = viewModel::resetDemoData,
             onClearAllData = viewModel::clearAllData,
             onDismiss = { showSettingsDialog = false }
@@ -396,11 +448,17 @@ fun TaiChinhAiApp(
                                 onTransactionClick = { tx ->
                                     editingTransaction = tx
                                     showAddEditSheet = true
-                                }
+                                },
+                                onPreviousMonth = viewModel::selectPreviousMonth,
+                                onNextMonth = viewModel::selectNextMonth
                             )
 
                             AppTab.TRANSACTIONS -> TransactionsScreen(
                                 transactions = transactions,
+                                pendingNotifications = pendingNotifications,
+                                onConfirmPending = viewModel::confirmPendingNotification,
+                                onDismissPending = viewModel::dismissPendingNotification,
+                                onConfirmAllPending = viewModel::confirmAllPendingNotifications,
                                 onAddClick = {
                                     editingTransaction = null
                                     showAddEditSheet = true
@@ -419,11 +477,15 @@ fun TaiChinhAiApp(
                             AppTab.BUDGETS -> BudgetsGoalsScreen(
                                 budgets = budgetProgress,
                                 goals = goals,
+                                recurringTransactions = recurringTransactions,
                                 onUpsertBudget = viewModel::upsertBudget,
                                 onDeleteBudget = viewModel::deleteBudget,
                                 onSaveGoal = viewModel::saveGoal,
                                 onContributeGoal = viewModel::contributeToGoal,
-                                onDeleteGoal = viewModel::deleteGoal
+                                onDeleteGoal = viewModel::deleteGoal,
+                                onAddRecurring = viewModel::addRecurringTransaction,
+                                onToggleRecurring = viewModel::toggleRecurringEnabled,
+                                onDeleteRecurring = viewModel::deleteRecurringTransaction
                             )
 
                             AppTab.AI_COACH -> AiCoachScreen(
@@ -442,6 +504,17 @@ fun TaiChinhAiApp(
                                         "Firebase + Backup"
                                     else ->
                                         "Firebase AI"
+                                },
+                                onQuickAddTransaction = { amt, type, cat, pm, note ->
+                                    viewModel.addOrUpdateTransaction(
+                                        existingId = null,
+                                        amount = amt,
+                                        type = type,
+                                        category = cat,
+                                        paymentMethod = pm,
+                                        note = note,
+                                        dateMillis = System.currentTimeMillis()
+                                    )
                                 }
                             )
                         }

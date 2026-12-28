@@ -151,7 +151,10 @@ class GeminiFinanceService {
         "Bạn là Trợ lý Tư vấn Tài chính Cá nhân (AI Financial Coach) thân thiện, chuyên nghiệp cho người dùng Việt Nam. " +
             "Luôn trả lời bằng tiếng Việt rõ ràng, súc tích, có cấu trúc gạch đầu dòng dễ đọc (không dùng bảng markdown phức tạp). " +
             "Mọi con số tiền tệ định dạng VND kiểu Việt Nam (ví dụ: 1.500.000 ₫). " +
-            "Dựa trực tiếp vào dữ liệu tài chính thực tế được cung cấp trong mỗi câu hỏi để tính toán, cảnh báo ngân sách và đưa lời khuyên thực tế (quy tắc 50/30/20, quỹ khẩn cấp, cắt giảm khoản chi linh hoạt)."
+            "Dựa trực tiếp vào dữ liệu tài chính thực tế được cung cấp trong mỗi câu hỏi để tính toán, cảnh báo ngân sách và đưa lời khuyên thực tế (quy tắc 50/30/20, quỹ khẩn cấp, cắt giảm khoản chi linh hoạt). " +
+            "ĐẶC BIỆT: Nếu người dùng đang kể rõ một khoản thu hoặc chi vừa thực hiện (ví dụ: 'tôi vừa đổ xăng 80k', 'mới ăn phở 55k', 'vừa nhận thưởng 2tr'), hãy trả lời ngắn gọn rồi nối thêm ĐÚNG MỘT dòng cuối cùng theo mẫu (không thêm gì sau dòng này): " +
+            "[[CREATE_TX:{\"title\":\"mô tả ngắn\",\"amount\":80000,\"type\":\"EXPENSE\",\"category\":\"Di chuyển\",\"paymentMethod\":\"Tiền mặt\"}]] " +
+            "(type là EXPENSE hoặc INCOME; category thuộc: ${FinanceCategory.allNames.joinToString(", ")}; paymentMethod thuộc: ${PaymentMethod.allNames.joinToString(", ")})."
 
     private fun parserConfig(level: ThinkingLevel) = generationConfig {
         responseMimeType = "application/json"

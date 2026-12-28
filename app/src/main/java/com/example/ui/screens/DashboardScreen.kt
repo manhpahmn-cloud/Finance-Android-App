@@ -36,6 +36,8 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Savings
@@ -94,6 +96,8 @@ fun DashboardScreen(
     onAnalyzeHealthClick: () -> Unit,
     onViewAllTransactions: () -> Unit,
     onTransactionClick: (TransactionEntity) -> Unit,
+    onPreviousMonth: () -> Unit = {},
+    onNextMonth: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val financeColors = FinanceTheme.colors
@@ -105,45 +109,88 @@ fun DashboardScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Header bar
+        // Header bar + Month Selector
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column {
-                    Text(
-                        text = "Tài Chính AI",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = state.currentMonthLabel.ifBlank { "Tổng quan tài chính" },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = financeColors.subtleText
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onToggleDarkMode,
-                        modifier = Modifier.testTag("theme_toggle_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isDarkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                            contentDescription = "Chuyển chế độ sáng/tối",
-                            tint = MaterialTheme.colorScheme.onBackground
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text(
+                            text = "Tài Chính AI",
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = state.currentMonthLabel.ifBlank { "Tổng quan tài chính" },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = financeColors.subtleText
                         )
                     }
-                    IconButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier.testTag("settings_button")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onToggleDarkMode,
+                            modifier = Modifier.testTag("theme_toggle_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isDarkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                contentDescription = "Chuyển chế độ sáng/tối",
+                                tint = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.testTag("settings_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = "Cài đặt",
+                                tint = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                    }
+                }
+
+                // Month navigation bar
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Cài đặt",
-                            tint = MaterialTheme.colorScheme.onBackground
+                        IconButton(
+                            onClick = onPreviousMonth,
+                            modifier = Modifier.size(36.dp).testTag("month_prev_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronLeft,
+                                contentDescription = "Tháng trước"
+                            )
+                        }
+                        Text(
+                            text = state.currentMonthLabel.ifBlank { "Tháng hiện tại" },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
+                        IconButton(
+                            onClick = onNextMonth,
+                            enabled = !state.isCurrentMonth,
+                            modifier = Modifier.size(36.dp).testTag("month_next_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = "Tháng sau"
+                            )
+                        }
                     }
                 }
             }
@@ -341,6 +388,54 @@ fun DashboardScreen(
                     modifier = Modifier.weight(1f)
                 )
             }
+            }
+        }
+
+        // Month-End Spending Forecast Banner
+        if (state.isCurrentMonth && state.projectedMonthEndExpense > 0L) {
+            item {
+                val hasBudget = state.totalMonthlyBudgetLimit > 0L
+                val overAmount = state.projectedMonthEndExpense - state.totalMonthlyBudgetLimit
+                val isRisk = hasBudget && overAmount > 0L
+                StaggeredFadeSlideIn(delayMillis = 100) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (isRisk) financeColors.warningContainer else financeColors.incomeContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isRisk) Icons.Rounded.TrendingUp else Icons.Rounded.Savings,
+                                contentDescription = null,
+                                tint = if (isRisk) financeColors.warning else financeColors.income,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Dự báo chi cuối tháng: ~${Formatters.formatCompactVnd(state.projectedMonthEndExpense)}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isRisk) financeColors.warning else financeColors.income
+                                )
+                                Text(
+                                    text = when {
+                                        isRisk -> "Vượt tổng ngân sách ~${Formatters.formatCompactVnd(overAmount)} nếu giữ nhịp chi hiện tại"
+                                        hasBudget -> "Trong hạn mức tổng (${Formatters.formatCompactVnd(state.totalMonthlyBudgetLimit)})"
+                                        else -> "Dựa trên tốc độ chi tiêu trung bình mỗi ngày tháng này"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 

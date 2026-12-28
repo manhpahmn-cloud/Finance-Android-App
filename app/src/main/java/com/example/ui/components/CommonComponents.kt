@@ -30,12 +30,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -512,9 +515,13 @@ fun AiHealthCheckCard(
 fun SettingsDialog(
     isDarkMode: Boolean,
     aiSettings: AiSettings,
+    isNotifListenerEnabled: Boolean = false,
+    onOpenNotifListenerSettings: () -> Unit = {},
     onToggleDarkMode: () -> Unit,
     onSaveAiSettings: (AiSettings) -> Unit,
     onExportCsv: () -> Unit,
+    onBackupJson: () -> Unit = {},
+    onRestoreJson: () -> Unit = {},
     onResetDemoData: () -> Unit,
     onClearAllData: () -> Unit,
     onDismiss: () -> Unit
@@ -615,6 +622,63 @@ fun SettingsDialog(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        onOpenNotifListenerSettings()
+                        onDismiss()
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("settings_notif_listener_button"),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.NotificationsActive,
+                        contentDescription = null,
+                        tint = if (isNotifListenerEnabled) FinanceTheme.colors.income else FinanceTheme.colors.subtleText,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Tự đọc thông báo ngân hàng", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            text = if (isNotifListenerEnabled) "Đã bật • Tự bắt biến động số dư" else "Chưa bật • Nhấn để cấp quyền",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isNotifListenerEnabled) FinanceTheme.colors.income else FinanceTheme.colors.subtleText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            onBackupJson()
+                            onDismiss()
+                        },
+                        modifier = Modifier.weight(1f).testTag("settings_backup_json_button"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Sao lưu JSON", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onRestoreJson()
+                            onDismiss()
+                        },
+                        modifier = Modifier.weight(1f).testTag("settings_restore_json_button"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Khôi phục", maxLines = 1)
                     }
                 }
 

@@ -10,9 +10,12 @@ import com.example.data.ai.GeminiFinanceService
 import com.example.data.local.AppDatabase
 import com.example.data.local.BudgetEntity
 import com.example.data.local.ChatMessageEntity
+import com.example.data.local.PendingNotificationEntity
+import com.example.data.local.RecurringTransactionEntity
 import com.example.data.local.SavingsGoalEntity
 import com.example.data.local.ThemePreferences
 import com.example.data.local.TransactionEntity
+import java.util.Calendar
 import com.example.data.model.AiHealthReport
 import com.example.data.model.AiSettings
 import com.example.data.model.AiTaskState
@@ -48,6 +51,11 @@ data class DashboardUiState(
     val prevMonthExpense: Long = 0L,
     val savingsRatePercent: Float = 0f,
     val currentMonthLabel: String = "",
+    val selectedYear: Int = 0,
+    val selectedMonthZeroBased: Int = 0,
+    val isCurrentMonth: Boolean = true,
+    val projectedMonthEndExpense: Long = 0L,
+    val totalMonthlyBudgetLimit: Long = 0L,
     val recentTransactions: List<TransactionEntity> = emptyList(),
     val cashFlowSeries: List<MonthlyCashFlowPoint> = emptyList(),
     val expenseBreakdown: List<CategoryBreakdownItem> = emptyList(),
@@ -80,10 +88,26 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     val chatMessages: StateFlow<List<ChatMessageEntity>> = repository.chatMessages
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val dashboardState: StateFlow<DashboardUiState> = combine(transactions, budgets) { txList, budgetList ->
-        val (curYear, curMonth) = Formatters.currentYearMonth()
-        val (prevYear, prevMonth) = Formatters.previousYearMonth(curYear, curMonth)
-        val (curStart, curEnd) = Formatters.monthRangeMillis(curYear, curMonth)
+    val recurringTransactions: StateFlow<List<RecurringTransactionEntity>> = repository.recurringTransactions
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val pendingNotifications: StateFlow<List<PendingNotificationEntity>> = repository.pendingNotifications
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _selectedYearMonth = MutableStateFlow(Formatters.currentYearMonth())
+    val selectedYearMonth: StateFlow<Pair<Int, Int>> = _selectedYearMonth.asStateFlow()
+
+    val dashboardState: StateFlow<DashboardUiState> = combine(
+        transactions,
+        budgets,
+        _selectedYearMonth
+    ) { txList, budgetList, selYM ->
+        val (selYear, selMonth) = selYM
+        val (nowYear, nowMonth) = Formatters.currentYearMonth()
+        val isCurrentMonth = selYear == nowYear && selMonth == nowMonth
+
+        val (prevYear, prevMonth) = Formatters.previousYearMonth(selYear, selMonth)
+        val (curStart, curEnd) = Formatters.monthRangeMillis(selYear, selMonth)
         val (prevStart, prevEnd) = Formatters.monthRangeMillis(prevYear, prevMonth)
 
         val totalIncomeAll = txList.filter { it.type == "INCOME" }.sumOf { it.amount }
@@ -110,9 +134,8 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             .sortedByDescending { it.amount }
 
         val cashFlow = buildList {
-            // Last 2 months + any older months up to 4
             val (m3y, m3m) = Formatters.previousYearMonth(prevYear, prevMonth)
-            val months = listOf(m3y to m3m, prevYear to prevMonth, curYear to curMonth)
+            val months = listOf(m3y to m3m, prevYear to prevMonth, selYear to selMonth)
             for ((y, m) in months) {
                 val (s, e) = Formatters.monthRangeMillis(y, m)
                 val inM = txList.filter { it.dateMillis in s..e }
@@ -130,9 +153,19 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             .groupBy { it.category }
             .mapValues { (_, list) -> list.sumOf { it.amount } }
 
-        val alertCount = budgetList.count { b ->
-            b.year == curYear && b.monthZeroBased == curMonth &&
-                b.limitAmount > 0L && (spentByCategory[b.category] ?: 0L).toFloat() / b.limitAmount >= 0.75f
+        val monthBudgets = budgetList.filter { it.year == selYear && it.monthZeroBased == selMonth }
+        val totalBudgetLimit = monthBudgets.sumOf { it.limitAmount }
+        val alertCount = monthBudgets.count { b ->
+            b.limitAmount > 0L && (spentByCategory[b.category] ?: 0L).toFloat() / b.limitAmount >= 0.75f
+        }
+
+        val projectedExpense = if (isCurrentMonth && curExpense > 0L) {
+            val cal = Calendar.getInstance()
+            val dayOfMonth = cal.get(Calendar.DAY_OF_MONTH).coerceAtLeast(1)
+            val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+            (curExpense.toDouble() / dayOfMonth.toDouble() * daysInMonth.toDouble()).toLong()
+        } else {
+            curExpense
         }
 
         DashboardUiState(
@@ -141,8 +174,13 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             monthlyExpense = curExpense,
             prevMonthExpense = prevExpense,
             savingsRatePercent = savingsRate,
-            currentMonthLabel = Formatters.formatMonthYear(curYear, curMonth),
-            recentTransactions = txList.take(6),
+            currentMonthLabel = Formatters.formatMonthYear(selYear, selMonth),
+            selectedYear = selYear,
+            selectedMonthZeroBased = selMonth,
+            isCurrentMonth = isCurrentMonth,
+            projectedMonthEndExpense = projectedExpense,
+            totalMonthlyBudgetLimit = totalBudgetLimit,
+            recentTransactions = curMonthTx.take(6),
             cashFlowSeries = cashFlow,
             expenseBreakdown = breakdown,
             budgetAlertsCount = alertCount
@@ -188,7 +226,43 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     init {
         viewModelScope.launch {
             repository.ensureSeededOnFirstLaunch()
+            val generated = repository.processDueRecurringTransactions()
+            if (generated > 0) {
+                _userFeedbackMessage.value = "Đã tự động ghi $generated giao dịch định kỳ"
+            }
+            loadCachedHealthReport(_selectedYearMonth.value)
         }
+    }
+
+    private fun yearMonthKey(ym: Pair<Int, Int>): String = "%04d-%02d".format(ym.first, ym.second + 1)
+
+    private fun loadCachedHealthReport(ym: Pair<Int, Int>) {
+        viewModelScope.launch {
+            val cached = repository.getCachedHealthReport(yearMonthKey(ym))
+            _healthCheckState.value = if (cached != null) AiTaskState.Success(cached) else AiTaskState.Idle
+        }
+    }
+
+    fun selectPreviousMonth() {
+        val (y, m) = _selectedYearMonth.value
+        val prev = Formatters.previousYearMonth(y, m)
+        _selectedYearMonth.value = prev
+        loadCachedHealthReport(prev)
+    }
+
+    fun selectNextMonth() {
+        val (y, m) = _selectedYearMonth.value
+        val (nowY, nowM) = Formatters.currentYearMonth()
+        if (y == nowY && m == nowM) return
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.YEAR, y)
+            set(Calendar.MONTH, m)
+            set(Calendar.DAY_OF_MONTH, 1)
+            add(Calendar.MONTH, 1)
+        }
+        val next = cal.get(Calendar.YEAR) to cal.get(Calendar.MONTH)
+        _selectedYearMonth.value = next
+        loadCachedHealthReport(next)
     }
 
     fun clearFeedbackMessage() {
@@ -339,6 +413,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                     goals = goals.value
                 )
                 val report = aiService.generateHealthCheck(summary, aiSettings.value)
+                repository.saveCachedHealthReport(yearMonthKey(_selectedYearMonth.value), report)
                 _healthCheckState.value = AiTaskState.Success(report)
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Health check timed out", e)
@@ -479,4 +554,87 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun buildCsvExport(): String = Formatters.buildTransactionsCsv(transactions.value)
+
+    // Recurring transactions actions
+    fun addRecurringTransaction(
+        title: String,
+        amount: Long,
+        type: TransactionType,
+        category: FinanceCategory,
+        paymentMethod: PaymentMethod,
+        dayOfMonth: Int
+    ) {
+        viewModelScope.launch {
+            repository.addRecurring(
+                RecurringTransactionEntity(
+                    title = title.trim().ifBlank { category.displayName },
+                    amount = amount,
+                    type = type.key,
+                    category = category.displayName,
+                    paymentMethod = paymentMethod.displayName,
+                    dayOfMonth = dayOfMonth.coerceIn(1, 31),
+                    lastGeneratedYearMonth = "",
+                    enabled = true
+                )
+            )
+            val generated = repository.processDueRecurringTransactions()
+            _userFeedbackMessage.value = if (generated > 0) {
+                "Đã thêm & tự ghi giao dịch định kỳ tháng này"
+            } else {
+                "Đã thêm giao dịch định kỳ"
+            }
+        }
+    }
+
+    fun toggleRecurringEnabled(item: RecurringTransactionEntity) {
+        viewModelScope.launch {
+            repository.updateRecurring(item.copy(enabled = !item.enabled))
+        }
+    }
+
+    fun deleteRecurringTransaction(item: RecurringTransactionEntity) {
+        viewModelScope.launch {
+            repository.deleteRecurring(item)
+            _userFeedbackMessage.value = "Đã xóa giao dịch định kỳ"
+        }
+    }
+
+    // Pending bank notifications actions
+    fun confirmPendingNotification(item: PendingNotificationEntity) {
+        viewModelScope.launch {
+            repository.confirmPendingNotification(item)
+            _userFeedbackMessage.value = "Đã lưu giao dịch từ ${item.appLabel}"
+        }
+    }
+
+    fun dismissPendingNotification(item: PendingNotificationEntity) {
+        viewModelScope.launch {
+            repository.dismissPendingNotification(item)
+        }
+    }
+
+    fun confirmAllPendingNotifications() {
+        val items = pendingNotifications.value
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            items.forEach { repository.confirmPendingNotification(it) }
+            _userFeedbackMessage.value = "Đã lưu ${items.size} giao dịch từ thông báo"
+        }
+    }
+
+    // JSON Backup & Restore
+    suspend fun buildJsonBackup(): String = repository.buildJsonBackup()
+
+    fun restoreFromJsonBackup(jsonStr: String) {
+        viewModelScope.launch {
+            try {
+                repository.restoreFromJsonBackup(jsonStr)
+                loadCachedHealthReport(_selectedYearMonth.value)
+                _userFeedbackMessage.value = "Đã khôi phục dữ liệu từ bản sao lưu JSON"
+            } catch (e: Exception) {
+                Log.e(TAG, "Backup restore failed", e)
+                _userFeedbackMessage.value = "File sao lưu JSON không hợp lệ"
+            }
+        }
+    }
 }

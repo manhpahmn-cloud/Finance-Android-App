@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -46,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -65,8 +67,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.local.BudgetEntity
+import com.example.data.local.RecurringTransactionEntity
 import com.example.data.local.SavingsGoalEntity
 import com.example.data.model.FinanceCategory
+import com.example.data.model.PaymentMethod
+import com.example.data.model.TransactionType
 import com.example.ui.components.FintechCard
 import com.example.ui.components.FintechTintedButton
 import com.example.ui.theme.FinanceTheme
@@ -79,11 +84,15 @@ import java.util.Calendar
 fun BudgetsGoalsScreen(
     budgets: List<BudgetProgressUi>,
     goals: List<SavingsGoalEntity>,
+    recurringTransactions: List<RecurringTransactionEntity> = emptyList(),
     onUpsertBudget: (FinanceCategory, Long) -> Unit,
     onDeleteBudget: (BudgetEntity) -> Unit,
     onSaveGoal: (Long?, String, Long, Long, Long, String) -> Unit,
     onContributeGoal: (SavingsGoalEntity, Long) -> Unit,
     onDeleteGoal: (SavingsGoalEntity) -> Unit,
+    onAddRecurring: (String, Long, TransactionType, FinanceCategory, PaymentMethod, Int) -> Unit = { _, _, _, _, _, _ -> },
+    onToggleRecurring: (RecurringTransactionEntity) -> Unit = {},
+    onDeleteRecurring: (RecurringTransactionEntity) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val financeColors = FinanceTheme.colors
@@ -95,6 +104,17 @@ fun BudgetsGoalsScreen(
     var editingGoal by remember { mutableStateOf<SavingsGoalEntity?>(null) }
 
     var contributingGoal by remember { mutableStateOf<SavingsGoalEntity?>(null) }
+    var showRecurringDialog by remember { mutableStateOf(false) }
+
+    if (showRecurringDialog) {
+        RecurringEditorDialog(
+            onDismiss = { showRecurringDialog = false },
+            onSave = { title, amt, type, cat, pm, day ->
+                onAddRecurring(title, amt, type, cat, pm, day)
+                showRecurringDialog = false
+            }
+        )
+    }
 
     if (showBudgetDialog) {
         BudgetEditorDialog(
@@ -314,6 +334,102 @@ fun BudgetsGoalsScreen(
                             },
                             onDelete = { onDeleteGoal(goal) }
                         )
+                    }
+                }
+            }
+        }
+
+        // Recurring Transactions Section Header
+        item {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Giao dịch định kỳ",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                TextButton(
+                    onClick = { showRecurringDialog = true },
+                    modifier = Modifier.testTag("add_recurring_button")
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Thêm định kỳ")
+                }
+            }
+        }
+
+        if (recurringTransactions.isEmpty()) {
+            item {
+                FintechCard {
+                    Text(
+                        text = "Tự động ghi nhận lương, tiền thuê nhà, Internet, Netflix... đúng ngày hàng tháng mà không cần nhập tay.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = financeColors.subtleText,
+                        modifier = Modifier.padding(18.dp)
+                    )
+                }
+            }
+        } else {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    recurringTransactions.forEach { rec ->
+                        val isInc = rec.type == "INCOME"
+                        FintechCard {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (isInc) financeColors.incomeContainer else financeColors.aiContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Repeat,
+                                        contentDescription = null,
+                                        tint = if (isInc) financeColors.income else financeColors.aiAccent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = rec.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "Ngày ${rec.dayOfMonth} hàng tháng • ${Formatters.formatVnd(rec.amount, showSign = true, isIncome = isInc)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isInc) financeColors.income else financeColors.expense
+                                    )
+                                }
+                                Switch(
+                                    checked = rec.enabled,
+                                    onCheckedChange = { onToggleRecurring(rec) }
+                                )
+                                IconButton(
+                                    onClick = { onDeleteRecurring(rec) },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Delete,
+                                        contentDescription = "Xóa giao dịch định kỳ",
+                                        tint = financeColors.subtleText,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -715,6 +831,118 @@ private fun GoalEditorDialog(
                     }
                 },
                 enabled = name.isNotBlank() && target > 0L
+            ) { Text("Lưu") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Hủy") } }
+    )
+}
+
+@Composable
+private fun RecurringEditorDialog(
+    onDismiss: () -> Unit,
+    onSave: (String, Long, TransactionType, FinanceCategory, PaymentMethod, Int) -> Unit
+) {
+    var title by remember { mutableStateOf("") }
+    var amountText by remember { mutableStateOf("") }
+    var dayText by remember { mutableStateOf("1") }
+    var selectedType by remember { mutableStateOf(TransactionType.EXPENSE) }
+    var selectedCategory by remember { mutableStateOf(FinanceCategory.HOUSING) }
+    var selectedPayment by remember { mutableStateOf(PaymentMethod.BANK_TRANSFER) }
+
+    val availableCats = if (selectedType == TransactionType.INCOME) {
+        FinanceCategory.incomeCategories
+    } else {
+        FinanceCategory.expenseCategories
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Thêm giao dịch định kỳ") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TransactionType.entries.forEach { type ->
+                        FilterChip(
+                            selected = selectedType == type,
+                            onClick = {
+                                selectedType = type
+                                val cats = if (type == TransactionType.INCOME) {
+                                    FinanceCategory.incomeCategories
+                                } else {
+                                    FinanceCategory.expenseCategories
+                                }
+                                if (selectedCategory !in cats) selectedCategory = cats.first()
+                            },
+                            label = { Text(type.label) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Tên khoản định kỳ") },
+                    placeholder = { Text("VD: Tiền thuê nhà, Lương, Spotify") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { raw -> amountText = raw.filter { it.isDigit() } },
+                    label = { Text("Số tiền (VND)") },
+                    suffix = { Text("₫") },
+                    visualTransformation = VndVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = dayText,
+                    onValueChange = { raw -> dayText = raw.filter { it.isDigit() }.take(2) },
+                    label = { Text("Ngày ghi nhận hàng tháng (1–31)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    availableCats.forEach { cat ->
+                        FilterChip(
+                            selected = selectedCategory == cat,
+                            onClick = { selectedCategory = cat },
+                            label = { Text(cat.displayName) }
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    PaymentMethod.entries.forEach { pm ->
+                        FilterChip(
+                            selected = selectedPayment == pm,
+                            onClick = { selectedPayment = pm },
+                            label = { Text(pm.displayName) }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            val amt = amountText.toLongOrNull() ?: 0L
+            val day = dayText.toIntOrNull()?.coerceIn(1, 31) ?: 1
+            Button(
+                onClick = {
+                    if (title.isNotBlank() && amt > 0L) {
+                        onSave(title, amt, selectedType, selectedCategory, selectedPayment, day)
+                    }
+                },
+                enabled = title.isNotBlank() && amt > 0L
             ) { Text("Lưu") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Hủy") } }

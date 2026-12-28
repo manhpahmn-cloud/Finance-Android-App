@@ -82,6 +82,63 @@ interface ChatMessageDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(item: ChatMessageEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<ChatMessageEntity>)
+
     @Query("DELETE FROM chat_messages")
+    suspend fun clearAll()
+}
+
+@Dao
+interface RecurringTransactionDao {
+    @Query("SELECT * FROM recurring_transactions ORDER BY dayOfMonth ASC, id ASC")
+    fun observeAll(): Flow<List<RecurringTransactionEntity>>
+
+    @Query("SELECT * FROM recurring_transactions")
+    suspend fun getAllOnce(): List<RecurringTransactionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: RecurringTransactionEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<RecurringTransactionEntity>)
+
+    @Update
+    suspend fun update(item: RecurringTransactionEntity)
+
+    @Delete
+    suspend fun delete(item: RecurringTransactionEntity)
+
+    @Query("DELETE FROM recurring_transactions")
+    suspend fun clearAll()
+}
+
+@Dao
+interface PendingNotificationDao {
+    @Query("SELECT * FROM pending_notifications WHERE status = 'PENDING' ORDER BY timestamp DESC, id DESC")
+    fun observePending(): Flow<List<PendingNotificationEntity>>
+
+    @Query("SELECT COUNT(*) FROM pending_notifications WHERE status = 'PENDING' AND rawText = :rawText AND timestamp >= :sinceMillis")
+    suspend fun countRecentDuplicate(rawText: String, sinceMillis: Long): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: PendingNotificationEntity): Long
+
+    @Query("UPDATE pending_notifications SET status = :status WHERE id = :id")
+    suspend fun updateStatus(id: Long, status: String)
+
+    @Query("DELETE FROM pending_notifications")
+    suspend fun clearAll()
+}
+
+@Dao
+interface CachedHealthReportDao {
+    @Query("SELECT * FROM cached_health_reports WHERE yearMonthKey = :key LIMIT 1")
+    suspend fun getByMonthKey(key: String): CachedHealthReportEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: CachedHealthReportEntity)
+
+    @Query("DELETE FROM cached_health_reports")
     suspend fun clearAll()
 }
