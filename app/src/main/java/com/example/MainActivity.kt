@@ -139,6 +139,7 @@ fun TaiChinhAiApp(
     var showSettingsDialog by remember { mutableStateOf(false) }
 
     val dashboardState by viewModel.dashboardState.collectAsStateWithLifecycle()
+    val aiSettings by viewModel.aiSettings.collectAsStateWithLifecycle()
     val transactions by viewModel.transactions.collectAsStateWithLifecycle()
     val budgetProgress by viewModel.budgetProgressList.collectAsStateWithLifecycle()
     val goals by viewModel.goals.collectAsStateWithLifecycle()
@@ -205,7 +206,9 @@ fun TaiChinhAiApp(
     if (showSettingsDialog) {
         SettingsDialog(
             isDarkMode = isDarkMode,
+            aiSettings = aiSettings,
             onToggleDarkMode = viewModel::toggleDarkMode,
+            onSaveAiSettings = viewModel::saveAiSettings,
             onExportCsv = exportCsvAction,
             onResetDemoData = viewModel::resetDemoData,
             onClearAllData = viewModel::clearAllData,

@@ -7,6 +7,7 @@ import com.example.data.local.DemoDataProvider
 import com.example.data.local.SavingsGoalEntity
 import com.example.data.local.ThemePreferences
 import com.example.data.local.TransactionEntity
+import com.example.data.model.AiSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 
@@ -24,6 +25,7 @@ class FinanceRepository(
     val goals: Flow<List<SavingsGoalEntity>> = goalDao.observeAll()
     val chatMessages: Flow<List<ChatMessageEntity>> = chatDao.observeAll()
     val isDarkMode: Flow<Boolean> = themePreferences.isDarkMode
+    val aiSettings: Flow<AiSettings> = themePreferences.aiSettings
 
     suspend fun ensureSeededOnFirstLaunch() {
         val initialized = themePreferences.isDemoInitialized.first()
@@ -58,6 +60,10 @@ class FinanceRepository(
 
     suspend fun setDarkMode(enabled: Boolean) {
         themePreferences.setDarkMode(enabled)
+    }
+
+    suspend fun saveAiSettings(settings: AiSettings) {
+        themePreferences.saveAiSettings(settings)
     }
 
     suspend fun addTransaction(tx: TransactionEntity): Long = transactionDao.insert(tx)

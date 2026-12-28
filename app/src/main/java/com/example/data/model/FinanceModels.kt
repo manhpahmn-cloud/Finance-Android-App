@@ -134,3 +134,49 @@ sealed interface AiTaskState<out T> {
     data class Success<T>(val data: T) : AiTaskState<T>
     data class Error(val message: String) : AiTaskState<Nothing>
 }
+
+enum class AiProviderPriority(val key: String, val label: String) {
+    GEMINI_FIRST("GEMINI_FIRST", "Ưu tiên Gemini"),
+    BACKUP_FIRST("BACKUP_FIRST", "Ưu tiên API dự phòng");
+
+    companion object {
+        fun fromKey(key: String?): AiProviderPriority =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: GEMINI_FIRST
+    }
+}
+
+data class AiSettings(
+    val geminiApiKey: String = "",
+    val geminiModelsCsv: String = DEFAULT_GEMINI_MODELS_CSV,
+    val backupBaseUrl: String = DEFAULT_BACKUP_BASE_URL,
+    val backupApiKey: String = "",
+    val backupModel: String = DEFAULT_BACKUP_MODEL,
+    val priority: AiProviderPriority = AiProviderPriority.GEMINI_FIRST
+) {
+    val hasGeminiApiKey: Boolean get() = geminiApiKey.isNotBlank()
+    val hasBackupProvider: Boolean
+        get() = backupBaseUrl.isNotBlank() && backupApiKey.isNotBlank() && backupModel.isNotBlank()
+
+    val geminiModelChain: List<String>
+        get() = geminiModelsCsv
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .ifEmpty { DEFAULT_GEMINI_MODELS }
+
+    companion object {
+        val DEFAULT_GEMINI_MODELS = listOf(
+            "gemini-2.5-flash",
+            "gemini-2.0-flash",
+            "gemini-2.0-flash-lite"
+        )
+        const val DEFAULT_GEMINI_MODELS_CSV = "gemini-2.5-flash, gemini-2.0-flash, gemini-2.0-flash-lite"
+        const val GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+        const val GROQ_DEFAULT_MODEL = "llama-3.3-70b-versatile"
+        const val OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+        const val OPENROUTER_DEFAULT_MODEL = "google/gemini-2.5-flash"
+        const val DEFAULT_BACKUP_BASE_URL = GROQ_BASE_URL
+        const val DEFAULT_BACKUP_MODEL = GROQ_DEFAULT_MODEL
+    }
+}

@@ -13,8 +13,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DarkMode
@@ -23,16 +25,20 @@ import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -50,10 +56,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.TransactionEntity
 import com.example.data.model.AiHealthReport
+import com.example.data.model.AiProviderPriority
+import com.example.data.model.AiSettings
 import com.example.data.model.AiTaskState
 import com.example.data.model.FinanceCategory
 import com.example.data.model.PaymentMethod
@@ -471,13 +481,28 @@ fun AiHealthCheckCard(
 @Composable
 fun SettingsDialog(
     isDarkMode: Boolean,
+    aiSettings: AiSettings,
     onToggleDarkMode: () -> Unit,
+    onSaveAiSettings: (AiSettings) -> Unit,
     onExportCsv: () -> Unit,
     onResetDemoData: () -> Unit,
     onClearAllData: () -> Unit,
     onDismiss: () -> Unit
 ) {
     var confirmClear by remember { mutableStateOf(false) }
+    var showAiSettings by remember { mutableStateOf(false) }
+
+    if (showAiSettings) {
+        AiSettingsDialog(
+            initialSettings = aiSettings,
+            onSave = { updated ->
+                onSaveAiSettings(updated)
+                showAiSettings = false
+            },
+            onDismiss = { showAiSettings = false }
+        )
+        return
+    }
 
     if (confirmClear) {
         AlertDialog(
@@ -499,6 +524,19 @@ fun SettingsDialog(
             }
         )
         return
+    }
+
+    val aiStatusText = when {
+        aiSettings.priority == AiProviderPriority.BACKUP_FIRST && aiSettings.hasBackupProvider ->
+            "Ưu tiên: ${aiSettings.backupModel}"
+        aiSettings.hasGeminiApiKey && aiSettings.hasBackupProvider ->
+            "Gemini REST + Backup (${aiSettings.backupModel})"
+        aiSettings.hasGeminiApiKey ->
+            "Gemini REST (${aiSettings.geminiModelChain.size} model fallback)"
+        aiSettings.hasBackupProvider ->
+            "Firebase AI + Backup (${aiSettings.backupModel})"
+        else ->
+            "Mặc định (Firebase AI Logic)"
     }
 
     AlertDialog(
@@ -528,6 +566,27 @@ fun SettingsDialog(
                 }
 
                 HorizontalDivider(color = FinanceTheme.colors.cardBorder)
+
+                OutlinedButton(
+                    onClick = { showAiSettings = true },
+                    modifier = Modifier.fillMaxWidth().testTag("settings_ai_config_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, FinanceTheme.colors.aiAccent.copy(alpha = 0.5f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = FinanceTheme.colors.aiAccent)
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Cấu hình AI & API dự phòng", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            text = aiStatusText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = FinanceTheme.colors.subtleText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
 
                 OutlinedButton(
                     onClick = {
@@ -570,6 +629,172 @@ fun SettingsDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("Đóng") }
+        }
+    )
+}
+
+@Composable
+private fun AiSettingsDialog(
+    initialSettings: AiSettings,
+    onSave: (AiSettings) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var geminiApiKey by remember { mutableStateOf(initialSettings.geminiApiKey) }
+    var geminiModelsCsv by remember { mutableStateOf(initialSettings.geminiModelsCsv) }
+    var backupBaseUrl by remember { mutableStateOf(initialSettings.backupBaseUrl) }
+    var backupApiKey by remember { mutableStateOf(initialSettings.backupApiKey) }
+    var backupModel by remember { mutableStateOf(initialSettings.backupModel) }
+    var priority by remember { mutableStateOf(initialSettings.priority) }
+    var showGeminiKey by remember { mutableStateOf(false) }
+    var showBackupKey by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Cấu hình AI & Fallback") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Chế độ ưu tiên",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AiProviderPriority.entries.forEach { mode ->
+                        FilterChip(
+                            selected = priority == mode,
+                            onClick = { priority = mode },
+                            label = {
+                                Text(
+                                    text = mode.label,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = FinanceTheme.colors.cardBorder)
+
+                Text(
+                    text = "1. Gemini (Tự retry & đổi model)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                OutlinedTextField(
+                    value = geminiApiKey,
+                    onValueChange = { geminiApiKey = it },
+                    label = { Text("Gemini API Key (tùy chọn)") },
+                    placeholder = { Text("AIza... (để trống = dùng Firebase AI)") },
+                    singleLine = true,
+                    visualTransformation = if (showGeminiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showGeminiKey = !showGeminiKey }) {
+                            Icon(
+                                imageVector = if (showGeminiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = "Hiện/ẩn key"
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = geminiModelsCsv,
+                    onValueChange = { geminiModelsCsv = it },
+                    label = { Text("Chuỗi model fallback (cách dấu phẩy)") },
+                    placeholder = { Text(AiSettings.DEFAULT_GEMINI_MODELS_CSV) },
+                    minLines = 2,
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                HorizontalDivider(color = FinanceTheme.colors.cardBorder)
+
+                Text(
+                    text = "2. API dự phòng (OpenAI-compatible)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = backupBaseUrl.contains("groq", ignoreCase = true),
+                        onClick = {
+                            backupBaseUrl = AiSettings.GROQ_BASE_URL
+                            backupModel = AiSettings.GROQ_DEFAULT_MODEL
+                        },
+                        label = { Text("Groq") }
+                    )
+                    FilterChip(
+                        selected = backupBaseUrl.contains("openrouter", ignoreCase = true),
+                        onClick = {
+                            backupBaseUrl = AiSettings.OPENROUTER_BASE_URL
+                            backupModel = AiSettings.OPENROUTER_DEFAULT_MODEL
+                        },
+                        label = { Text("OpenRouter") }
+                    )
+                }
+                OutlinedTextField(
+                    value = backupBaseUrl,
+                    onValueChange = { backupBaseUrl = it },
+                    label = { Text("Base URL") },
+                    placeholder = { Text(AiSettings.GROQ_BASE_URL) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = backupApiKey,
+                    onValueChange = { backupApiKey = it },
+                    label = { Text("API Key dự phòng") },
+                    placeholder = { Text("gsk_... hoặc sk-or-...") },
+                    singleLine = true,
+                    visualTransformation = if (showBackupKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showBackupKey = !showBackupKey }) {
+                            Icon(
+                                imageVector = if (showBackupKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = "Hiện/ẩn key"
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = backupModel,
+                    onValueChange = { backupModel = it },
+                    label = { Text("Model dự phòng") },
+                    placeholder = { Text(AiSettings.GROQ_DEFAULT_MODEL) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(
+                        AiSettings(
+                            geminiApiKey = geminiApiKey.trim(),
+                            geminiModelsCsv = geminiModelsCsv.trim().ifEmpty { AiSettings.DEFAULT_GEMINI_MODELS_CSV },
+                            backupBaseUrl = backupBaseUrl.trim(),
+                            backupApiKey = backupApiKey.trim(),
+                            backupModel = backupModel.trim(),
+                            priority = priority
+                        )
+                    )
+                },
+                modifier = Modifier.testTag("ai_settings_save_button")
+            ) { Text("Lưu cấu hình") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Hủy") }
         }
     )
 }

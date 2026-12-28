@@ -14,6 +14,7 @@ import com.example.data.local.SavingsGoalEntity
 import com.example.data.local.ThemePreferences
 import com.example.data.local.TransactionEntity
 import com.example.data.model.AiHealthReport
+import com.example.data.model.AiSettings
 import com.example.data.model.AiTaskState
 import com.example.data.model.CategoryBreakdownItem
 import com.example.data.model.FinanceCategory
@@ -63,6 +64,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     val isDarkMode: StateFlow<Boolean> = repository.isDarkMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val aiSettings: StateFlow<AiSettings> = repository.aiSettings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AiSettings())
 
     val transactions: StateFlow<List<TransactionEntity>> = repository.transactions
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -197,6 +201,13 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun saveAiSettings(settings: AiSettings) {
+        viewModelScope.launch {
+            repository.saveAiSettings(settings)
+            _userFeedbackMessage.value = "Đã lưu cấu hình AI"
+        }
+    }
+
     fun addOrUpdateTransaction(
         existingId: Long?,
         amount: Long,
@@ -278,7 +289,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             _smartParseState.value = AiTaskState.Loading
             try {
-                val parsed = aiService.parseTransactionsFromText(text)
+                val parsed = aiService.parseTransactionsFromText(text, aiSettings.value)
                 if (parsed.isEmpty()) {
                     _smartParseState.value = AiTaskState.Error("Không tìm thấy giao dịch rõ ràng trong nội dung. Hãy thử ghi rõ số tiền (ví dụ: 65k, 120.000).")
                 } else {
@@ -300,7 +311,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             _smartParseState.value = AiTaskState.Loading
             try {
-                val parsed = aiService.parseTransactionsFromReceipt(bitmap, hint)
+                val parsed = aiService.parseTransactionsFromReceipt(bitmap, hint, aiSettings.value)
                 if (parsed.isEmpty()) {
                     _smartParseState.value = AiTaskState.Error("Không đọc được giao dịch từ ảnh hóa đơn. Vui lòng chọn ảnh rõ nét hơn.")
                 } else {
@@ -327,7 +338,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                     budgets = budgets.value,
                     goals = goals.value
                 )
-                val report = aiService.generateHealthCheck(summary)
+                val report = aiService.generateHealthCheck(summary, aiSettings.value)
                 _healthCheckState.value = AiTaskState.Success(report)
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Health check timed out", e)
@@ -360,6 +371,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                     historyMessages = historySnapshot,
                     financialContext = contextSummary,
                     userMessage = trimmed,
+                    aiSettings = aiSettings.value,
                     onPartialUpdate = { partial ->
                         _streamingReply.value = partial
                     }
