@@ -13,10 +13,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -422,8 +424,17 @@ fun TaiChinhAiApp(
                     AnimatedContent(
                         targetState = currentTab,
                         transitionSpec = {
-                            (fadeIn(tween(220)) + slideInVertically(tween(240)) { it / 28 })
-                                .togetherWith(fadeOut(tween(140)))
+                            val movingRight = targetState.ordinal > initialState.ordinal
+                            val slideEnter = slideInHorizontally(
+                                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                                initialOffsetX = { fullWidth -> if (movingRight) fullWidth / 12 else -fullWidth / 12 }
+                            )
+                            val slideExit = slideOutHorizontally(
+                                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                                targetOffsetX = { fullWidth -> if (movingRight) -fullWidth / 18 else fullWidth / 18 }
+                            )
+                            (fadeIn(tween(220)) + slideEnter)
+                                .togetherWith(fadeOut(tween(150)) + slideExit)
                         },
                         modifier = Modifier.widthIn(max = 960.dp).fillMaxSize(),
                         label = "tab_transition"

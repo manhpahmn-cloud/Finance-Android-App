@@ -3,8 +3,13 @@ package com.example.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -25,6 +30,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,10 +50,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -418,5 +426,123 @@ fun QuickAddSpeedDialFab(
                     .rotate(rotation)
             )
         }
+    }
+}
+
+/**
+ * Smooth animated shimmer sweep for AI loading skeletons.
+ */
+fun Modifier.shimmerEffect(
+    baseColor: Color? = null,
+    highlightColor: Color? = null
+): Modifier = composed {
+    val financeColors = FinanceTheme.colors
+    val base = baseColor ?: if (financeColors.isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0)
+    val highlight = highlightColor ?: if (financeColors.isDark) Color(0xFF334155) else Color(0xFFF8FAFC)
+
+    val transition = rememberInfiniteTransition(label = "shimmer")
+    val translate by transition.animateFloat(
+        initialValue = -300f,
+        targetValue = 900f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shimmer_x"
+    )
+    this.background(
+        brush = Brush.linearGradient(
+            colors = listOf(base, highlight, base),
+            start = Offset(translate, 0f),
+            end = Offset(translate + 320f, 160f)
+        )
+    )
+}
+
+/**
+ * Friendly 3-dot bouncing wave indicator for AI Coach typing state.
+ */
+@Composable
+fun TypingDotsIndicator(
+    dotColor: Color = FinanceTheme.colors.aiAccent,
+    dotSize: Dp = 8.dp,
+    modifier: Modifier = Modifier
+) {
+    val transition = rememberInfiniteTransition(label = "typing_dots")
+    val delays = listOf(0, 140, 280)
+
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        delays.forEachIndexed { idx, delayMs ->
+            val anim by transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(
+                        durationMillis = 650,
+                        delayMillis = delayMs,
+                        easing = FastOutSlowInEasing
+                    ),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "dot_$idx"
+            )
+            Box(
+                modifier = Modifier
+                    .size(dotSize)
+                    .offset(y = (-5f * anim).dp)
+                    .clip(CircleShape)
+                    .background(dotColor.copy(alpha = 0.45f + 0.55f * anim))
+            )
+        }
+    }
+}
+
+/**
+ * Soft pulsing status dot (e.g. online AI indicator).
+ */
+@Composable
+fun PulsingStatusDot(
+    color: Color = Color(0xFF10B981),
+    size: Dp = 9.dp,
+    modifier: Modifier = Modifier
+) {
+    val transition = rememberInfiniteTransition(label = "pulse_dot")
+    val pulse by transition.animateFloat(
+        initialValue = 0.85f,
+        targetValue = 1.65f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "pulse_scale"
+    )
+    val alpha by transition.animateFloat(
+        initialValue = 0.6f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "pulse_alpha"
+    )
+
+    Box(modifier = modifier.size(size * 1.8f), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .scale(pulse)
+                .clip(CircleShape)
+                .background(color.copy(alpha = alpha))
+        )
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(color)
+        )
     }
 }

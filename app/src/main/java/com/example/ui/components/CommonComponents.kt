@@ -357,20 +357,59 @@ fun AiHealthCheckCard(
                     }
 
                     is AiTaskState.Loading -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.padding(vertical = 8.dp)
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                         ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(24.dp),
-                                strokeWidth = 2.5.dp,
-                                color = financeColors.aiAccent
-                            )
-                            Text(
-                                text = "Gemini đang phân tích thói quen chi tiêu...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                TypingDotsIndicator(dotColor = financeColors.aiAccent, dotSize = 7.dp)
+                                Text(
+                                    text = "Gemini đang phân tích thói quen chi tiêu...",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = financeColors.aiAccent,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(50.dp)
+                                        .clip(CircleShape)
+                                        .shimmerEffect()
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.42f)
+                                            .height(14.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .shimmerEffect()
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.88f)
+                                            .height(16.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .shimmerEffect()
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(12.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .shimmerEffect()
                             )
                         }
                     }
