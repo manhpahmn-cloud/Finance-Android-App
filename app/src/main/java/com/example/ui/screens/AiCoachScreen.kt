@@ -378,34 +378,18 @@ fun AiCoachScreen(
             }
 
             // Floating scroll-to-bottom pill
-            AnimatedVisibility(
+            ScrollToBottomPill(
                 visible = showScrollToBottom,
-                enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.85f),
-                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.85f),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 10.dp)
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 6.dp,
-                    border = BorderStroke(1.dp, financeColors.cardBorder),
-                    modifier = Modifier.clickable {
-                        coroutineScope.launch {
-                            val total = messages.size + (if (streamingReply != null) 1 else 0)
-                            if (total > 0) listState.animateScrollToItem(total - 1)
-                        }
+                    .padding(bottom = 10.dp),
+                onClick = {
+                    coroutineScope.launch {
+                        val total = messages.size + (if (streamingReply != null) 1 else 0)
+                        if (total > 0) listState.animateScrollToItem(total - 1)
                     }
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Cuộn xuống dưới",
-                        tint = financeColors.aiAccent,
-                        modifier = Modifier.padding(8.dp).size(20.dp)
-                    )
                 }
-            }
+            )
         }
 
         // Bottom Composer Area with Quick Suggestion Strip
@@ -672,6 +656,36 @@ private fun EmptyCoachWelcome(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ScrollToBottomPill(
+    visible: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val financeColors = FinanceTheme.colors
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.85f),
+        exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.85f),
+        modifier = modifier
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 6.dp,
+            border = BorderStroke(1.dp, financeColors.cardBorder),
+            modifier = Modifier.clickable(onClick = onClick)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = "Cuộn xuống dưới",
+                tint = financeColors.aiAccent,
+                modifier = Modifier.padding(8.dp).size(20.dp)
+            )
         }
     }
 }
